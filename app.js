@@ -34,6 +34,11 @@ function isElectricOrWaterService(key) {
     return isElectric || isWater;
 }
 
+// Hàm làm tròn chuẩn đến hàng nghìn (1.000đ) đồng bộ toàn hệ thống
+function roundThousand(amount) {
+    return Math.max(0, Math.round((Number(amount) || 0) / 1000) * 1000);
+}
+
 window.toggleWaterInputType = (type) => {
     const label = document.getElementById('ci-water-label');
     if (!label) return;
@@ -151,8 +156,9 @@ function updateDashboardMetrics() {
 
     allBills.forEach(b => {
         if (b.month === currentMonth && b.year === currentYear) {
-            if (b.status === 'paid') realRevenue += Number(b.totalAmount || 0);
-            else unpaidRevenue += Number(b.totalAmount || 0);
+            const amount = roundThousand(b.totalAmount);
+            if (b.status === 'paid') realRevenue += amount;
+            else unpaidRevenue += amount;
         }
     });
 
@@ -251,7 +257,7 @@ function renderRooms() {
                     icon: "fa-circle-exclamation",
                     badgeBg: "bg-rose-500 text-white",
                     badgeText: `Nợ T${r.debtMonth || ''}`,
-                    subText: `<span class="text-rose-600 font-extrabold">${Number(r.debtAmount).toLocaleString()}đ</span>`
+                    subText: `<span class="text-rose-600 font-extrabold">${roundThousand(r.debtAmount).toLocaleString()}đ</span>`
                 };
             } else if (r.status === 'occupied') {
                 theme = {
@@ -379,7 +385,7 @@ window.renderSpecificRoomFinance = (id) => {
     let isProrated = false;
     if (startDate.getMonth() + 1 === month && startDate.getFullYear() === year && startDate.getDate() > 1) {
         const stayDays = daysInMonth - startDate.getDate() + 1;
-        calculatedPrice = Math.round(((baseRoomPrice / daysInMonth) * stayDays) / 1000) * 1000;
+        calculatedPrice = roundThousand((baseRoomPrice / daysInMonth) * stayDays);
         isProrated = true;
     }
 
@@ -591,9 +597,8 @@ window.updateLiveTotal = (roomId) => {
         servicesTotal += Number(cb.getAttribute('data-val')) || 0;
     });
 
-    // Làm tròn số tổng đến hàng nghìn (1.000đ)
     const rawTotal = (roomTotal + eCost + wCost + servicesTotal) - discount;
-    const finalTotal = Math.max(0, Math.round(rawTotal / 1000) * 1000);
+    const finalTotal = roundThousand(rawTotal);
     
     const liveTotalEl = document.getElementById('liveTotal');
     if (liveTotalEl) liveTotalEl.innerText = finalTotal.toLocaleString() + 'đ';
@@ -655,7 +660,7 @@ window.finalizeBill = async (roomId, isPaid) => {
     let firstMonthPrice = basePrice;
     if (startDate.getMonth() + 1 === month && startDate.getFullYear() === year && startDate.getDate() > 1) {
         const stayDays = daysInMonth - startDate.getDate() + 1;
-        firstMonthPrice = daysInMonth > 0 ? Math.round(((basePrice / daysInMonth) * stayDays) / 1000) * 1000 : 0;
+        firstMonthPrice = daysInMonth > 0 ? roundThousand((basePrice / daysInMonth) * stayDays) : 0;
     }
 
     const totalRoomPrice = firstMonthPrice + (basePrice * (prepaidMonths - 1));
@@ -670,9 +675,8 @@ window.finalizeBill = async (roomId, isPaid) => {
         totalServices += val;
     });
 
-    // Làm tròn số tổng đồng bộ đến hàng nghìn (1.000đ)
     const rawTotal = (totalRoomPrice + electricCost + waterCost + totalServices) - discount;
-    const totalAmount = Math.max(0, Math.round(rawTotal / 1000) * 1000);
+    const totalAmount = roundThousand(rawTotal);
 
     const billData = {
         roomId, 
@@ -807,6 +811,7 @@ window.filterBills = () => {
     container.innerHTML = filtered.map(b => {
         const isPaid = b.status === 'paid';
         const dateStr = new Date(b.timestamp).toLocaleDateString('vi-VN');
+        const roundedTotal = roundThousand(b.totalAmount);
         
         let waterUsageText = '---';
         if (b.water) {
@@ -829,7 +834,7 @@ window.filterBills = () => {
                 </div>
                 <div class="text-right">
                     <span class="text-sm font-black ${isPaid ? 'text-emerald-600' : 'text-rose-600'} block">
-                        ${Math.round(b.totalAmount).toLocaleString()}đ
+                        ${roundedTotal.toLocaleString()}đ
                     </span>
                     <span class="text-[8px] font-black px-2 py-0.5 rounded-md uppercase tracking-wider ${isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
                         ${isPaid ? 'Đã thanh toán' : 'Chưa thanh toán'}
@@ -882,6 +887,7 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
     const w = bill.water || { old: 0, new: 0, usage: 0, cost: 0, rate: 0, type: 'm3' };
     const services = Array.isArray(bill.services) ? bill.services : [];
     const isPaid = bill.status === 'paid';
+    const roundedTotal = roundThousand(bill.totalAmount);
 
     let waterDetailSub = `Số cũ: ${w.old} → Số mới: ${w.new} (${Number(w.rate || 0).toLocaleString()}đ/m³)`;
     let waterTitle = `Tiền nước (${w.usage} m³)`;
@@ -966,7 +972,7 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
 
                     <div class="flex justify-between items-center pt-3 border-t-2 border-dashed border-slate-300 text-sm font-black text-indigo-700">
                         <span>TỔNG CỘNG:</span>
-                        <span class="text-base">${Math.round(bill.totalAmount).toLocaleString()}đ</span>
+                        <span class="text-base">${roundedTotal.toLocaleString()}đ</span>
                     </div>
                 </div>
 
@@ -1000,64 +1006,63 @@ window.exportBillImage = async (roomNumber, month, action = 'copy') => {
     const receiptEl = document.getElementById('billReceiptCard');
     if (!receiptEl) return;
 
-    if (typeof html2canvas === 'undefined') {
-        alert("Đang tải thư viện xuất ảnh, vui lòng thử lại sau 2 giây!");
+    if (typeof htmlToImage === 'undefined') {
+        alert("Đang tải thư viện xuất ảnh, vui lòng thử lại sau 2 giây hoặc nhấn Ctrl+F5!");
         return;
     }
 
     try {
-        const canvas = await html2canvas(receiptEl, {
-            scale: 3,
+        const dataUrl = await htmlToImage.toPng(receiptEl, {
+            pixelRatio: 3,
             backgroundColor: '#ffffff',
-            useCORS: true,
-            logging: false
+            cacheBust: true
         });
 
         const fileName = `PhieuThu_P${roomNumber}_Thang${month}.png`;
 
-        if (action === 'download') {
-            const link = document.createElement('a');
-            link.download = fileName;
-            link.href = canvas.toDataURL('image/png');
-            link.click();
-            return;
-        }
-
-        canvas.toBlob(async (blob) => {
-            if (!blob) return;
-
-            if (navigator.clipboard && window.ClipboardItem) {
-                try {
-                    const item = new ClipboardItem({ 'image/png': blob });
-                    await navigator.clipboard.write([item]);
-                    alert("✅ Đã sao chép hình ảnh Phiếu Thu!\nBạn chỉ cần mở Zalo và bấm Dán (Paste / Ctrl+V) để gửi ngay cho khách.");
-                    return;
-                } catch (clipErr) {
-                    console.log("Clipboard image không hỗ trợ, chuyển sang Web Share / Download:", clipErr);
-                }
-            }
-
-            const file = new File([blob], fileName, { type: 'image/png' });
-            if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                try {
-                    await navigator.share({
-                        files: [file],
-                        title: `Phiếu thu P.${roomNumber} Tháng ${month}`
-                    });
-                    return;
-                } catch (shareErr) {
-                    console.log("Người dùng hủy chia sẻ:", shareErr);
-                }
-            }
-
-            const url = URL.createObjectURL(blob);
+        const triggerDownload = (url) => {
             const link = document.createElement('a');
             link.download = fileName;
             link.href = url;
+            document.body.appendChild(link);
             link.click();
-            URL.revokeObjectURL(url);
-            alert("📥 Đã tải hình ảnh Phiếu Thu về máy! Bạn có thể chọn ảnh này trong Zalo để gửi cho khách.");
-        }, 'image/png');
+            document.body.removeChild(link);
+        };
+
+        if (action === 'download') {
+            triggerDownload(dataUrl);
+            return;
+        }
+
+        const res = await fetch(dataUrl);
+        const blob = await res.blob();
+
+        if (navigator.clipboard && window.ClipboardItem) {
+            try {
+                const item = new ClipboardItem({ 'image/png': blob });
+                await navigator.clipboard.write([item]);
+                alert("✅ Đã sao chép hình ảnh Phiếu Thu!\nBạn chỉ cần mở Zalo và bấm Dán (Paste / Ctrl+V) để gửi ngay cho khách.");
+                return;
+            } catch (clipErr) {
+                console.log("Trình duyệt không hỗ trợ copy ảnh trực tiếp:", clipErr);
+            }
+        }
+
+        const file = new File([blob], fileName, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            try {
+                await navigator.share({
+                    files: [file],
+                    title: `Phiếu thu P.${roomNumber} Tháng ${month}`
+                });
+                return;
+            } catch (shareErr) {
+                console.log("Hủy chia sẻ:", shareErr);
+            }
+        }
+
+        triggerDownload(dataUrl);
+        alert("📥 Đã tải hình ảnh Phiếu Thu về máy! Bạn có thể chọn ảnh này trong Zalo để gửi cho khách.");
 
     } catch (e) {
         alert("Lỗi khi tạo hình ảnh phiếu thu: " + e.message);
@@ -1099,7 +1104,7 @@ window.exportMonthBillsCSV = () => {
 
     allBills.forEach(b => {
         const d = new Date(b.timestamp).toLocaleDateString('vi-VN');
-        csvContent += `${b.roomNumber},"${b.tenantName}",${b.month},${b.year},${b.totalAmount},${b.discount || 0},${b.status === 'paid' ? 'Da_Thu' : 'Con_No'},${d}\n`;
+        csvContent += `${b.roomNumber},"${b.tenantName}",${b.month},${b.year},${roundThousand(b.totalAmount)},${b.discount || 0},${b.status === 'paid' ? 'Da_Thu' : 'Con_No'},${d}\n`;
     });
 
     const encodedUri = encodeURI(csvContent);
@@ -2303,7 +2308,7 @@ window.openEditBillModal = (year, month, billId) => {
 
                 <div class="p-3 bg-indigo-50/70 border border-indigo-100 rounded-2xl flex justify-between items-center">
                     <span class="text-xs font-extrabold uppercase text-slate-500">Tổng hóa đơn mới:</span>
-                    <span id="edit-total-preview" class="text-base font-black text-indigo-600">${Math.round(bill.totalAmount).toLocaleString()}đ</span>
+                    <span id="edit-total-preview" class="text-base font-black text-indigo-600">${roundThousand(bill.totalAmount).toLocaleString()}đ</span>
                 </div>
 
                 <div class="grid grid-cols-2 gap-2 pt-2">
@@ -2337,9 +2342,8 @@ window.recalcEditBillTotal = () => {
     const servicesAmount = Number(document.getElementById('edit-services-amount')?.value) || 0;
     const discount = Number(document.getElementById('edit-discount')?.value) || 0;
 
-    // Làm tròn số tổng đồng bộ đến hàng nghìn (1.000đ)
     const rawTotal = (roomAmount + eCost + wCost + servicesAmount) - discount;
-    const total = Math.max(0, Math.round(rawTotal / 1000) * 1000);
+    const total = roundThousand(rawTotal);
     const previewEl = document.getElementById('edit-total-preview');
     if (previewEl) previewEl.innerText = `${total.toLocaleString()}đ`;
 };
@@ -2378,9 +2382,8 @@ window.saveEditedBill = async (year, month, billId) => {
     const status = document.getElementById('edit-status').value;
     const isPaid = status === 'paid';
 
-    // Làm tròn số tổng đồng bộ đến hàng nghìn (1.000đ)
     const rawTotal = (roomAmount + eCost + (updatedWater.cost || 0) + servicesAmount) - discount;
-    const totalAmount = Math.max(0, Math.round(rawTotal / 1000) * 1000);
+    const totalAmount = roundThousand(rawTotal);
 
     const updatedData = {
         ...bill,
@@ -2420,7 +2423,7 @@ window.deleteBill = async (year, month, billId) => {
     const bill = allBills.find(b => b.id === billId);
     if (!bill) return;
 
-    if (!confirm(`Bạn có chắc chắn muốn xóa hóa đơn P.${bill.roomNumber} - Tháng ${month}/${year} (${bill.totalAmount.toLocaleString()}đ)? Dữ liệu không thể khôi phục!`)) {
+    if (!confirm(`Bạn có chắc chắn muốn xóa hóa đơn P.${bill.roomNumber} - Tháng ${month}/${year} (${roundThousand(bill.totalAmount).toLocaleString()}đ)? Dữ liệu không thể khôi phục!`)) {
         return;
     }
 
@@ -2508,7 +2511,7 @@ window.sendTenantReminderSMS = (roomId) => {
         .replace('{ten}', r.tenantName || 'Bạn')
         .replace('{phong}', r.roomNumber)
         .replace('{thang}', currentMonth)
-        .replace('{tien}', (r.debtAmount || r.basePrice || 0).toLocaleString());
+        .replace('{tien}', roundThousand(r.debtAmount || r.basePrice || 0).toLocaleString());
 
     navigator.clipboard.writeText(msg);
     alert(`Đã sao chép tin nhắn nhắc cước:\n\n${msg}`);
