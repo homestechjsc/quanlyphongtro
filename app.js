@@ -98,6 +98,23 @@ onValue(ref(db, 'transactions'), (snapshot) => {
     updateDashboardMetrics();
 });
 
+onValue(ref(db, 'bills'), (snapshot) => {
+    const data = snapshot.val();
+    allBills = [];
+    if (data) {
+        Object.keys(data).forEach(year => {
+            Object.keys(data[year]).forEach(month => {
+                Object.keys(data[year][month]).forEach(id => {
+                    allBills.push({ id, ...data[year][month][id] });
+                });
+            });
+        });
+        allBills.sort((a, b) => b.timestamp - a.timestamp);
+    }
+    filterBills();
+    updateDashboardMetrics();
+});
+
 // --- 2. QUẢN LÝ TABS & SUB-TABS ---
 window.switchTab = (tab) => {
     const views = ['dashboard', 'rooms', 'tenants', 'finance', 'settings'];
@@ -135,7 +152,7 @@ window.switchSettingSubTab = (sub) => {
 };
 
 // --- 3. DASHBOARD METRICS ---
-function updateDashboardMetrics() {
+window.updateDashboardMetrics = function updateDashboardMetrics() {
     const total = rooms.length;
     const occupied = rooms.filter(r => r.status === 'occupied').length;
     const empty = rooms.filter(r => r.status === 'empty').length;
@@ -149,13 +166,25 @@ function updateDashboardMetrics() {
     const occupancyRate = total > 0 ? Math.round((occupied / total) * 100) : 0;
     if (document.getElementById('dash-occupancy-rate')) document.getElementById('dash-occupancy-rate').innerText = `${occupancyRate}%`;
 
+    const periodFilter = document.getElementById('dashFilterPeriod')?.value || 'all';
     const currentMonth = new Date().getMonth() + 1;
     const currentYear = new Date().getFullYear();
+
     let realRevenue = 0;
     let unpaidRevenue = 0;
 
     allBills.forEach(b => {
-        if (b.month === currentMonth && b.year === currentYear) {
+        const bMonth = Number(b.month);
+        const bYear = Number(b.year);
+        
+        let isMatch = true;
+        if (periodFilter === 'current') {
+            isMatch = (bMonth === currentMonth && bYear === currentYear);
+        } else if (periodFilter !== 'all') {
+            isMatch = (bMonth === Number(periodFilter) && bYear === currentYear);
+        }
+
+        if (isMatch) {
             const amount = roundThousand(b.totalAmount);
             if (b.status === 'paid') realRevenue += amount;
             else unpaidRevenue += amount;
@@ -165,8 +194,25 @@ function updateDashboardMetrics() {
     let totalExpense = 0;
     let otherIncome = 0;
     allTransactions.forEach(t => {
-        const tDate = new Date(t.date || t.timestamp);
-        if (tDate.getMonth() + 1 === currentMonth && tDate.getFullYear() === currentYear) {
+        let tMonth, tYear;
+        if (t.date && typeof t.date === 'string' && t.date.includes('-')) {
+            const parts = t.date.split('-');
+            tYear = Number(parts[0]);
+            tMonth = Number(parts[1]);
+        } else {
+            const tDate = new Date(t.timestamp || Date.now());
+            tMonth = tDate.getMonth() + 1;
+            tYear = tDate.getFullYear();
+        }
+
+        let isMatch = true;
+        if (periodFilter === 'current') {
+            isMatch = (tMonth === currentMonth && tYear === currentYear);
+        } else if (periodFilter !== 'all') {
+            isMatch = (tMonth === Number(periodFilter) && tYear === currentYear);
+        }
+
+        if (isMatch) {
             if (t.type === 'expense') totalExpense += Number(t.amount || 0);
             else if (t.type === 'income') otherIncome += Number(t.amount || 0);
         }
@@ -181,7 +227,7 @@ function updateDashboardMetrics() {
     if (document.getElementById('dash-unpaid-revenue')) document.getElementById('dash-unpaid-revenue').innerText = `${unpaidRevenue.toLocaleString()}đ`;
 
     renderDueRooms();
-}
+};
 
 function renderDueRooms() {
     const list = document.getElementById('dueRoomsList');
@@ -2521,3 +2567,4 @@ window.closeModal = () => document.getElementById('mainModal').classList.add('hi
 
 // --- KHỞI CHẠY TẢI DỮ LIỆU BAN ĐẦU ---
 fetchAllBills();
+
