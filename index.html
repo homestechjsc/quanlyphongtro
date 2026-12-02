@@ -86,14 +86,27 @@
             <!-- TAB 1: DASHBOARD (TỔNG QUAN) -->
             <div id="view-dashboard" class="space-y-4">
                 <div class="bg-gradient-to-br from-indigo-700 via-indigo-600 to-blue-600 rounded-3xl p-5 text-white shadow-xl shadow-indigo-100 space-y-4">
-                    <div class="flex justify-between items-start">
+                    <div class="flex justify-between items-start gap-2">
                         <div>
                             <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Lợi nhuận ròng (Thu - Chi)</span>
                             <h2 id="dash-net-profit" class="text-2xl font-black mt-0.5 tracking-tight">0đ</h2>
                         </div>
-                        <span class="bg-white/20 backdrop-blur-sm px-2.5 py-1 rounded-full text-[9px] font-extrabold uppercase tracking-wide">
-                            <i class="fa-solid fa-arrow-trend-up mr-1 text-emerald-300"></i>Online
-                        </span>
+                        <select id="dashFilterPeriod" onchange="updateDashboardMetrics()" class="bg-white/20 backdrop-blur-sm text-white text-[10px] font-extrabold uppercase px-2.5 py-1.5 rounded-xl border border-white/20 outline-none cursor-pointer">
+                            <option value="all" class="text-slate-800 font-bold">Tất cả thời gian</option>
+                            <option value="current" class="text-slate-800 font-bold">Tháng hiện tại</option>
+                            <option value="1" class="text-slate-800 font-bold">Tháng 1</option>
+                            <option value="2" class="text-slate-800 font-bold">Tháng 2</option>
+                            <option value="3" class="text-slate-800 font-bold">Tháng 3</option>
+                            <option value="4" class="text-slate-800 font-bold">Tháng 4</option>
+                            <option value="5" class="text-slate-800 font-bold">Tháng 5</option>
+                            <option value="6" class="text-slate-800 font-bold">Tháng 6</option>
+                            <option value="7" class="text-slate-800 font-bold">Tháng 7</option>
+                            <option value="8" class="text-slate-800 font-bold">Tháng 8</option>
+                            <option value="9" class="text-slate-800 font-bold">Tháng 9</option>
+                            <option value="10" class="text-slate-800 font-bold">Tháng 10</option>
+                            <option value="11" class="text-slate-800 font-bold">Tháng 11</option>
+                            <option value="12" class="text-slate-800 font-bold">Tháng 12</option>
+                        </select>
                     </div>
 
                     <div class="grid grid-cols-3 gap-2 pt-3 border-t border-white/15 text-xs">
