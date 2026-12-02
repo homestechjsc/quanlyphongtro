@@ -464,7 +464,10 @@ window.renderSpecificRoomFinance = (id) => {
             </div>
 
             <div class="p-4 bg-slate-100 rounded-2xl flex justify-between items-center">
-                <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Tổng cộng tháng</span>
+                <div>
+                    <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Tổng cộng tháng</span>
+                    <span class="text-[9px] text-slate-400 font-medium">(Đã làm tròn hàng nghìn)</span>
+                </div>
                 <span id="liveTotal" class="text-xl font-black text-indigo-600">0đ</span>
             </div>
 
@@ -552,7 +555,6 @@ window.updateLiveTotal = (roomId) => {
     const diffE = Math.max(0, curE - lastE);
     const eCost = diffE * rateE;
 
-    // Tính tiền nước theo mode đang chọn tại Chốt sổ
     const mode = document.getElementById('fin-water-type')?.value || 'm3';
     let wCost = 0;
 
@@ -589,6 +591,7 @@ window.updateLiveTotal = (roomId) => {
         servicesTotal += Number(cb.getAttribute('data-val')) || 0;
     });
 
+    // Làm tròn số tổng đến hàng nghìn (1.000đ)
     const rawTotal = (roomTotal + eCost + wCost + servicesTotal) - discount;
     const finalTotal = Math.max(0, Math.round(rawTotal / 1000) * 1000);
     
@@ -667,7 +670,9 @@ window.finalizeBill = async (roomId, isPaid) => {
         totalServices += val;
     });
 
-    const totalAmount = Math.max(0, Math.round(totalRoomPrice + electricCost + waterCost + totalServices - discount));
+    // Làm tròn số tổng đồng bộ đến hàng nghìn (1.000đ)
+    const rawTotal = (totalRoomPrice + electricCost + waterCost + totalServices) - discount;
+    const totalAmount = Math.max(0, Math.round(rawTotal / 1000) * 1000);
 
     const billData = {
         roomId, 
@@ -2332,7 +2337,9 @@ window.recalcEditBillTotal = () => {
     const servicesAmount = Number(document.getElementById('edit-services-amount')?.value) || 0;
     const discount = Number(document.getElementById('edit-discount')?.value) || 0;
 
-    const total = Math.max(0, Math.round(roomAmount + eCost + wCost + servicesAmount - discount));
+    // Làm tròn số tổng đồng bộ đến hàng nghìn (1.000đ)
+    const rawTotal = (roomAmount + eCost + wCost + servicesAmount) - discount;
+    const total = Math.max(0, Math.round(rawTotal / 1000) * 1000);
     const previewEl = document.getElementById('edit-total-preview');
     if (previewEl) previewEl.innerText = `${total.toLocaleString()}đ`;
 };
@@ -2371,7 +2378,9 @@ window.saveEditedBill = async (year, month, billId) => {
     const status = document.getElementById('edit-status').value;
     const isPaid = status === 'paid';
 
-    const totalAmount = Math.max(0, Math.round(roomAmount + eCost + (updatedWater.cost || 0) + servicesAmount - discount));
+    // Làm tròn số tổng đồng bộ đến hàng nghìn (1.000đ)
+    const rawTotal = (roomAmount + eCost + (updatedWater.cost || 0) + servicesAmount) - discount;
+    const totalAmount = Math.max(0, Math.round(rawTotal / 1000) * 1000);
 
     const updatedData = {
         ...bill,
