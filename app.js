@@ -22,7 +22,6 @@ let config = { electric: 3500, water: 15000, internet: 50000, garbage: 30000, pa
 let teleConfig = { botToken: "", chatId: "" };
 let defaultBillTemplate = "【NEXA HOUSE】Chào {ten}, hệ thống gửi bạn hóa đơn tiền phòng {phong} tháng {thang} với tổng số tiền cần thanh toán là: {tien}đ. Vui lòng thanh toán trước ngày 05 hàng tháng. Cảm ơn bạn!";
 
-// --- HÀM HỖ TRỢ KIỂM TRA & LỌC DỊCH VỤ ĐIỆN / NƯỚC TRIỆT ĐỂ ---
 function isElectricOrWaterService(key) {
     if (!key) return false;
     const cleanKey = key.toLowerCase()
@@ -385,62 +384,10 @@ window.renderSpecificRoomFinance = (id) => {
     }
 
     const lastE = Number(r.lastElectric || 0);
-    const lastW = Number(r.lastWater || 0);
-
     const rateElectric = Number(r.electricRate || config.electric || config.gia_dien || config.dien || 3500);
-    const rateWater = Number(r.waterRate || config.water || config.gia_nuoc || config.nuoc || 15000);
     const waterCalcType = r.waterCalcType || 'm3';
-    const memberCount = (Array.isArray(r.members) && r.members.length > 0) ? r.members.length : 1;
 
-    // Lọc triệt để các dịch vụ điện/nước khỏi danh sách phụ trợ
     const otherServices = Object.keys(config).filter(k => !isElectricOrWaterService(k));
-
-    let waterBoxHTML = '';
-    if (waterCalcType === 'person') {
-        const totalWaterCost = memberCount * rateWater;
-        waterBoxHTML = `
-            <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-1.5">
-                <div class="flex justify-between items-center text-[10px] text-slate-500 font-bold uppercase">
-                    <span><i class="fa-solid fa-droplet text-blue-500 mr-1"></i>Nước (Theo người)</span>
-                    <span class="text-blue-600 font-extrabold">${memberCount} người</span>
-                </div>
-                <div class="p-2.5 bg-blue-50/60 rounded-xl text-xs font-black text-blue-700 flex justify-between items-center">
-                    <span class="text-[11px] font-semibold text-slate-500">${rateWater.toLocaleString()}đ/người</span>
-                    <span id="cost-w-display" class="font-extrabold text-blue-700">${totalWaterCost.toLocaleString()}đ</span>
-                </div>
-                <input type="hidden" id="cur-w" data-fixed="${totalWaterCost}" value="${lastW}">
-            </div>
-        `;
-    } else if (waterCalcType === 'room') {
-        waterBoxHTML = `
-            <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-1.5">
-                <div class="flex justify-between items-center text-[10px] text-slate-500 font-bold uppercase">
-                    <span><i class="fa-solid fa-droplet text-blue-500 mr-1"></i>Nước (Trọn gói)</span>
-                    <span class="text-blue-600 font-extrabold">Khoán</span>
-                </div>
-                <div class="p-2.5 bg-blue-50/60 rounded-xl text-xs font-black text-blue-700 flex justify-between items-center">
-                    <span class="text-[11px] font-semibold text-slate-500">Cố định/phòng</span>
-                    <span id="cost-w-display" class="font-extrabold text-blue-700">${rateWater.toLocaleString()}đ</span>
-                </div>
-                <input type="hidden" id="cur-w" data-fixed="${rateWater}" value="${lastW}">
-            </div>
-        `;
-    } else {
-        waterBoxHTML = `
-            <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-1.5">
-                <div class="flex justify-between items-center text-[10px] text-slate-500 font-bold uppercase">
-                    <span><i class="fa-solid fa-droplet text-blue-500 mr-1"></i>Nước (Cũ: ${lastW})</span>
-                    <span id="diff-w-badge" class="text-blue-600 font-extrabold">0 m³</span>
-                </div>
-                <input type="number" id="cur-w" data-old="${lastW}" data-rate="${rateWater}" oninput="updateLiveTotal('${id}')" 
-                    class="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-black text-blue-600 text-sm outline-none" placeholder="Nhập số mới">
-                <div class="flex justify-between text-[10px] text-slate-400 font-semibold pt-0.5">
-                    <span>${rateWater.toLocaleString()}đ/m³</span>
-                    <span id="cost-w-display" class="font-extrabold text-slate-700">0đ</span>
-                </div>
-            </div>
-        `;
-    }
 
     detailContainer.innerHTML = `
         <div class="mt-4 pt-4 border-t border-slate-100 space-y-4 animate-in fade-in">
@@ -487,11 +434,20 @@ window.renderSpecificRoomFinance = (id) => {
                     </div>
                 </div>
 
-                <!-- KHỐI NƯỚC (LINH HOẠT) -->
-                ${waterBoxHTML}
+                <!-- KHỐI NƯỚC (CÓ THỂ CHỈNH SỬA TRỰC TIẾP KHI CHỐT SỔ) -->
+                <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-1.5">
+                    <div class="flex justify-between items-center text-[10px] text-slate-500 font-bold uppercase">
+                        <span><i class="fa-solid fa-droplet text-blue-500 mr-1"></i>Nước</span>
+                        <select id="fin-water-type" onchange="changeFinanceWaterMode('${id}', this.value)" class="bg-blue-100/80 text-blue-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded-lg outline-none cursor-pointer">
+                            <option value="m3" ${waterCalcType === 'm3' ? 'selected' : ''}>Theo m³</option>
+                            <option value="person" ${waterCalcType === 'person' ? 'selected' : ''}>Theo người</option>
+                            <option value="room" ${waterCalcType === 'room' ? 'selected' : ''}>Khoán phòng</option>
+                        </select>
+                    </div>
+                    <div id="fin-water-body"></div>
+                </div>
             </div>
 
-            <!-- PHẦN DỊCH VỤ PHỤ TRỢ -->
             <div class="space-y-1.5">
                 <span class="text-[10px] font-extrabold uppercase text-slate-400 ml-1">Dịch vụ phụ trợ</span>
                 <div id="serviceList" class="grid grid-cols-2 gap-2">
@@ -522,7 +478,63 @@ window.renderSpecificRoomFinance = (id) => {
             </div>
         </div>
     `;
-    setTimeout(() => updateLiveTotal(id), 50); 
+
+    changeFinanceWaterMode(id, waterCalcType);
+};
+
+// Hàm chuyển đổi & cho phép chỉnh sửa trực tiếp mục nước ngay tại màn hình Chốt sổ
+window.changeFinanceWaterMode = (roomId, mode) => {
+    const r = rooms.find(room => room.id === roomId);
+    const body = document.getElementById('fin-water-body');
+    if (!r || !body) return;
+
+    const lastW = Number(r.lastWater || 0);
+    const rateWater = Number(r.waterRate || config.water || config.gia_nuoc || config.nuoc || 15000);
+    const memberCount = (Array.isArray(r.members) && r.members.length > 0) ? r.members.length : 1;
+
+    if (mode === 'person') {
+        const defaultTotal = memberCount * rateWater;
+        body.innerHTML = `
+            <div class="space-y-1">
+                <input type="number" id="cur-w-fixed" value="${defaultTotal}" oninput="updateLiveTotal('${roomId}')" 
+                    class="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-black text-blue-600 text-sm outline-none" placeholder="Nhập tiền nước">
+                <div class="flex justify-between text-[10px] text-slate-400 font-semibold pt-0.5">
+                    <span>${memberCount} người × ${rateWater.toLocaleString()}đ</span>
+                    <span id="cost-w-display" class="font-extrabold text-slate-700">${defaultTotal.toLocaleString()}đ</span>
+                </div>
+            </div>
+        `;
+    } else if (mode === 'room') {
+        body.innerHTML = `
+            <div class="space-y-1">
+                <input type="number" id="cur-w-fixed" value="${rateWater}" oninput="updateLiveTotal('${roomId}')" 
+                    class="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-black text-blue-600 text-sm outline-none" placeholder="Nhập tiền nước">
+                <div class="flex justify-between text-[10px] text-slate-400 font-semibold pt-0.5">
+                    <span>Khoán cố định</span>
+                    <span id="cost-w-display" class="font-extrabold text-slate-700">${rateWater.toLocaleString()}đ</span>
+                </div>
+            </div>
+        `;
+    } else {
+        body.innerHTML = `
+            <div class="space-y-1">
+                <div class="flex justify-between text-[9px] text-slate-400 font-bold">
+                    <span>Cũ: ${lastW}</span>
+                    <span id="diff-w-badge" class="text-blue-600">0 m³</span>
+                </div>
+                <input type="number" id="cur-w" data-old="${lastW}" data-rate="${rateWater}" oninput="updateLiveTotal('${roomId}')" 
+                    class="w-full p-2 bg-white rounded-xl border border-slate-200 font-black text-blue-600 text-sm outline-none" placeholder="Nhập số mới">
+                <div class="flex justify-between items-center text-[10px] text-slate-400 font-semibold pt-0.5">
+                    <div class="flex items-center gap-0.5">
+                        <input type="number" id="fin-w-rate" value="${rateWater}" oninput="updateLiveTotal('${roomId}')" class="w-14 bg-white border border-slate-200 rounded px-1 py-0.5 text-[10px] font-bold text-slate-700 outline-none">
+                        <span>đ/m³</span>
+                    </div>
+                    <span id="cost-w-display" class="font-extrabold text-slate-700">0đ</span>
+                </div>
+            </div>
+        `;
+    }
+    updateLiveTotal(roomId);
 };
 
 window.updateLiveTotal = (roomId) => {
@@ -533,8 +545,6 @@ window.updateLiveTotal = (roomId) => {
     const discount = Number(document.getElementById('discountAmount')?.value) || 0;
     
     const elE = document.getElementById('cur-e');
-    const elW = document.getElementById('cur-w');
-
     const lastE = Number(elE?.getAttribute('data-old') || 0);
     const rateE = Number(elE?.getAttribute('data-rate') || r.electricRate || 3500);
     const curEVal = elE?.value;
@@ -542,12 +552,16 @@ window.updateLiveTotal = (roomId) => {
     const diffE = Math.max(0, curE - lastE);
     const eCost = diffE * rateE;
 
+    // Tính tiền nước theo mode đang chọn tại Chốt sổ
+    const mode = document.getElementById('fin-water-type')?.value || 'm3';
     let wCost = 0;
-    if (elW?.hasAttribute('data-fixed')) {
-        wCost = Number(elW.getAttribute('data-fixed')) || 0;
+
+    if (mode === 'person' || mode === 'room') {
+        wCost = Number(document.getElementById('cur-w-fixed')?.value) || 0;
     } else {
+        const elW = document.getElementById('cur-w');
         const lastW = Number(elW?.getAttribute('data-old') || 0);
-        const rateW = Number(elW?.getAttribute('data-rate') || r.waterRate || 15000);
+        const rateW = Number(document.getElementById('fin-w-rate')?.value ?? elW?.getAttribute('data-rate') ?? r.waterRate ?? 15000);
         const curWVal = elW?.value;
         const curW = (curWVal !== "" && curWVal !== undefined) ? Number(curWVal) : lastW;
         const diffW = Math.max(0, curW - lastW);
@@ -590,8 +604,6 @@ window.finalizeBill = async (roomId, isPaid) => {
     const lastW = Number(r.lastWater || 0);
 
     const curEVal = document.getElementById('cur-e')?.value;
-    const curWVal = document.getElementById('cur-w')?.value;
-
     if (curEVal === "") {
         return alert("Vui lòng nhập chỉ số Điện mới!");
     }
@@ -607,8 +619,7 @@ window.finalizeBill = async (roomId, isPaid) => {
     const discount = Number(document.getElementById('discountAmount').value) || 0;
 
     const rateE = Number(r.electricRate || config.electric || config.gia_dien || 3500);
-    const rateW = Number(r.waterRate || config.water || config.gia_nuoc || 15000);
-    const waterCalcType = r.waterCalcType || 'm3';
+    const waterCalcType = document.getElementById('fin-water-type')?.value || r.waterCalcType || 'm3';
     const memberCount = (Array.isArray(r.members) && r.members.length > 0) ? r.members.length : 1;
 
     const diffE = curE - lastE;
@@ -617,19 +628,21 @@ window.finalizeBill = async (roomId, isPaid) => {
     let diffW = 0;
     let waterCost = 0;
     let finalCurW = lastW;
+    let finalRateW = Number(r.waterRate || config.water || config.gia_nuoc || 15000);
 
-    if (waterCalcType === 'person') {
-        waterCost = memberCount * rateW;
-    } else if (waterCalcType === 'room') {
-        waterCost = rateW;
+    if (waterCalcType === 'person' || waterCalcType === 'room') {
+        waterCost = Number(document.getElementById('cur-w-fixed')?.value) || 0;
+        finalRateW = waterCalcType === 'person' && memberCount > 0 ? Math.round(waterCost / memberCount) : waterCost;
     } else {
+        const curWVal = document.getElementById('cur-w')?.value;
         if (curWVal === "") return alert("Vui lòng nhập chỉ số Nước mới!");
         finalCurW = Number(curWVal);
         if (finalCurW < lastW) {
             return alert(`Chỉ số nước mới (${finalCurW}) không được nhỏ hơn chỉ số cũ (${lastW})!`);
         }
+        finalRateW = Number(document.getElementById('fin-w-rate')?.value ?? finalRateW);
         diffW = finalCurW - lastW;
-        waterCost = diffW * rateW;
+        waterCost = diffW * finalRateW;
     }
     
     const basePrice = Number(r.basePrice) || 0;
@@ -671,9 +684,9 @@ window.finalizeBill = async (roomId, isPaid) => {
             old: lastW, 
             new: finalCurW, 
             usage: diffW, 
-            rate: rateW, 
+            rate: finalRateW, 
             cost: waterCost,
-            note: waterCalcType === 'person' ? `${memberCount} người x ${rateW.toLocaleString()}đ` : (waterCalcType === 'room' ? 'Khoán phòng' : `${diffW} m³`)
+            note: waterCalcType === 'person' ? `${memberCount} người` : (waterCalcType === 'room' ? 'Khoán phòng' : `${diffW} m³`)
         },
         services: servicesDetail,
         servicesAmount: totalServices,
@@ -690,13 +703,17 @@ window.finalizeBill = async (roomId, isPaid) => {
         let nextPayDate = new Date(year, month - 1, startDate.getDate());
         nextPayDate.setMonth(nextPayDate.getMonth() + prepaidMonths);
 
-        await update(ref(db, `rooms/${roomId}`), { 
+        const roomUpdates = { 
             lastElectric: curE, 
-            lastWater: finalCurW,
             nextPaymentDate: nextPayDate.toISOString().split('T')[0],
             debtAmount: isPaid ? 0 : totalAmount,
             debtMonth: isPaid ? null : month
-        });
+        };
+        if (waterCalcType === 'm3') {
+            roomUpdates.lastWater = finalCurW;
+        }
+
+        await update(ref(db, `rooms/${roomId}`), roomUpdates);
         
         alert(`Đã ${isPaid ? 'thu tiền' : 'lưu nợ'} P.${r.roomNumber} (${totalAmount.toLocaleString()}đ) thành công!`);
         renderFinance(); 
@@ -705,7 +722,7 @@ window.finalizeBill = async (roomId, isPaid) => {
     }
 };
 
-// --- 6. QUẢN LÝ HÓA ĐƠN & PHIẾU THU (TAB 4) ---
+// --- 6. QUẢN LÝ HÓA ĐƠN & XUẤT ẢNH PHIẾU THU (TAB 4) ---
 function fetchAllBills() {
     const billsRef = ref(db, 'bills');
     onValue(billsRef, (snapshot) => {
@@ -823,7 +840,7 @@ window.filterBills = () => {
 
             <div class="flex items-center gap-1.5 pt-1 border-t border-slate-100 text-xs font-bold">
                 <button onclick="viewBillDetailModal('${b.year}', '${b.month}', '${b.id}')" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl flex items-center justify-center gap-1 transition-all">
-                    <i class="fa-solid fa-eye text-slate-400"></i> Xem
+                    <i class="fa-solid fa-image text-indigo-500"></i> Phiếu thu ảnh
                 </button>
                 
                 ${!isPaid ? `
@@ -831,8 +848,8 @@ window.filterBills = () => {
                         <i class="fa-solid fa-dollar-sign"></i> Thu
                     </button>
                 ` : `
-                    <button onclick="copyBillText('${b.year}', '${b.month}', '${b.id}')" class="flex-1 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-xl flex items-center justify-center gap-1 transition-all">
-                        <i class="fa-solid fa-share-nodes"></i> Gửi
+                    <button onclick="viewBillDetailModal('${b.year}', '${b.month}', '${b.id}', true)" class="flex-1 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-xl flex items-center justify-center gap-1 transition-all">
+                        <i class="fa-solid fa-share-nodes"></i> Gửi ảnh
                     </button>
                 `}
 
@@ -848,7 +865,7 @@ window.filterBills = () => {
     }).join('');
 };
 
-window.viewBillDetailModal = (year, month, billId) => {
+window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
     const bill = allBills.find(b => b.id === billId);
     if (!bill) return;
 
@@ -861,7 +878,7 @@ window.viewBillDetailModal = (year, month, billId) => {
     const services = Array.isArray(bill.services) ? bill.services : [];
     const isPaid = bill.status === 'paid';
 
-    let waterDetailSub = `Số cũ: ${w.old} ➔ Số mới: ${w.new} (${Number(w.rate || 0).toLocaleString()}đ/m³)`;
+    let waterDetailSub = `Số cũ: ${w.old} → Số mới: ${w.new} (${Number(w.rate || 0).toLocaleString()}đ/m³)`;
     let waterTitle = `Tiền nước (${w.usage} m³)`;
     if (w.type === 'person') {
         waterTitle = `Tiền nước (Theo đầu người)`;
@@ -872,120 +889,174 @@ window.viewBillDetailModal = (year, month, billId) => {
     }
 
     content.innerHTML = `
-        <div class="space-y-4 text-slate-800">
-            <div class="text-center pb-3 border-b border-slate-200">
-                <h3 class="text-base font-black uppercase text-indigo-600 tracking-tight">PHIẾU THU TIỀN TRỌ</h3>
-                <p class="text-[11px] font-bold text-slate-500">Kỳ thanh toán: Tháng ${bill.month}/${bill.year}</p>
-                <div class="mt-2 inline-block px-3 py-1 rounded-full text-[10px] font-extrabold uppercase ${isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
-                    ${isPaid ? 'ĐÃ THANH TOÁN' : 'CHƯA THANH TOÁN'}
+        <div class="space-y-3 text-slate-800">
+            <!-- KHUNG PHIẾU THU DÙNG ĐỂ CHỤP ẢNH XUẤT FILE -->
+            <div id="billReceiptCard" class="bg-white p-5 rounded-2xl border-2 border-slate-200 space-y-4">
+                <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                    <div class="flex items-center gap-2">
+                        <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-black text-xs">NH</div>
+                        <div>
+                            <h4 class="font-black text-xs text-slate-800 uppercase tracking-tight">NEXA HOUSE</h4>
+                            <p class="text-[9px] font-bold text-slate-400 uppercase">Hệ thống quản lý lưu trú</p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <span class="px-2.5 py-1 rounded-md text-[9px] font-black uppercase ${isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                            ${isPaid ? 'ĐÃ THANH TOÁN' : 'CHƯA THANH TOÁN'}
+                        </span>
+                    </div>
+                </div>
+
+                <div class="text-center">
+                    <h3 class="text-base font-black uppercase text-indigo-700 tracking-wide">PHIẾU THU TIỀN PHÒNG</h3>
+                    <p class="text-[11px] font-bold text-slate-500">Kỳ thanh toán: Tháng ${bill.month}/${bill.year}</p>
+                </div>
+
+                <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/70 text-xs space-y-1.5">
+                    <div class="flex justify-between"><span class="text-slate-500">Phòng thuê:</span><span class="font-black text-slate-900">Phòng ${bill.roomNumber}</span></div>
+                    <div class="flex justify-between"><span class="text-slate-500">Khách thuê:</span><span class="font-bold text-slate-800">${bill.tenantName}</span></div>
+                    <div class="flex justify-between"><span class="text-slate-500">Ngày lập phiếu:</span><span class="font-semibold text-slate-700">${new Date(bill.timestamp).toLocaleDateString('vi-VN')}</span></div>
+                </div>
+
+                <div class="space-y-2.5 text-xs">
+                    <div class="flex justify-between font-extrabold border-b border-slate-200 pb-1 text-slate-500 text-[10px] uppercase">
+                        <span>Chi tiết khoản thu</span>
+                        <span>Thành tiền</span>
+                    </div>
+                    
+                    <div class="flex justify-between items-center">
+                        <span class="font-medium text-slate-700">1. Tiền phòng (${bill.prepaidMonths || 1} tháng)</span>
+                        <span class="font-bold text-slate-900">${Number(bill.roomAmount || bill.basePrice || 0).toLocaleString()}đ</span>
+                    </div>
+
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <span class="font-medium text-slate-700">2. Tiền điện (${e.usage} kWh)</span>
+                            <p class="text-[9px] text-slate-400 font-medium">${e.old} → ${e.new} (${Number(e.rate || 0).toLocaleString()}đ/kWh)</p>
+                        </div>
+                        <span class="font-bold text-slate-900">${Number(e.cost || 0).toLocaleString()}đ</span>
+                    </div>
+
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <span class="font-medium text-slate-700">3. ${waterTitle}</span>
+                            <p class="text-[9px] text-slate-400 font-medium">${waterDetailSub}</p>
+                        </div>
+                        <span class="font-bold text-slate-900">${Number(w.cost || 0).toLocaleString()}đ</span>
+                    </div>
+
+                    ${services.map((s, idx) => `
+                        <div class="flex justify-between items-center text-slate-700">
+                            <span class="capitalize font-medium">${idx + 4}. ${s.name.replace(/_/g, ' ')}</span>
+                            <span class="font-bold text-slate-900">${Number(s.price || 0).toLocaleString()}đ</span>
+                        </div>
+                    `).join('')}
+
+                    ${bill.discount > 0 ? `
+                        <div class="flex justify-between text-amber-600 font-bold">
+                            <span>* Giảm trừ trực tiếp</span>
+                            <span>-${Number(bill.discount).toLocaleString()}đ</span>
+                        </div>
+                    ` : ''}
+
+                    <div class="flex justify-between items-center pt-3 border-t-2 border-dashed border-slate-300 text-sm font-black text-indigo-700">
+                        <span>TỔNG CỘNG:</span>
+                        <span class="text-base">${Math.round(bill.totalAmount).toLocaleString()}đ</span>
+                    </div>
+                </div>
+
+                <div class="pt-2 border-t border-slate-100 text-center">
+                    <p class="text-[9px] text-slate-400 font-semibold">Vui lòng thanh toán trước ngày 05 hàng tháng. Xin cảm ơn!</p>
                 </div>
             </div>
 
-            <div class="bg-slate-50 p-3 rounded-2xl border border-slate-100 text-xs space-y-1">
-                <div class="flex justify-between"><span class="text-slate-400">Phòng:</span><span class="font-extrabold text-slate-800">Phòng ${bill.roomNumber}</span></div>
-                <div class="flex justify-between"><span class="text-slate-400">Khách thuê:</span><span class="font-bold text-slate-700">${bill.tenantName}</span></div>
-                <div class="flex justify-between"><span class="text-slate-400">Ngày lập:</span><span class="font-medium text-slate-600">${new Date(bill.timestamp).toLocaleDateString('vi-VN')}</span></div>
-            </div>
-
-            <div class="space-y-2 text-xs">
-                <div class="flex justify-between font-bold border-b border-slate-100 pb-1 text-slate-400 text-[10px] uppercase">
-                    <span>Khoản mục</span>
-                    <span>Thành tiền</span>
-                </div>
-                
-                <div class="flex justify-between">
-                    <span>Tiền phòng (${bill.prepaidMonths || 1} tháng)</span>
-                    <span class="font-bold text-slate-800">${Number(bill.roomAmount || bill.basePrice || 0).toLocaleString()}đ</span>
-                </div>
-
-                <div class="flex justify-between">
-                    <div>
-                        <span>Tiền điện (${e.usage} kWh)</span>
-                        <p class="text-[9px] text-slate-400">Số cũ: ${e.old} ➔ Số mới: ${e.new} (${Number(e.rate || 0).toLocaleString()}đ/kWh)</p>
-                    </div>
-                    <span class="font-bold text-slate-800">${Number(e.cost || 0).toLocaleString()}đ</span>
-                </div>
-
-                <div class="flex justify-between">
-                    <div>
-                        <span>${waterTitle}</span>
-                        <p class="text-[9px] text-slate-400">${waterDetailSub}</p>
-                    </div>
-                    <span class="font-bold text-slate-800">${Number(w.cost || 0).toLocaleString()}đ</span>
-                </div>
-
-                ${services.map(s => `
-                    <div class="flex justify-between text-slate-600">
-                        <span class="capitalize">${s.name.replace(/_/g, ' ')}</span>
-                        <span class="font-bold text-slate-800">${Number(s.price || 0).toLocaleString()}đ</span>
-                    </div>
-                `).join('')}
-
-                ${bill.discount > 0 ? `
-                    <div class="flex justify-between text-amber-600 font-bold">
-                        <span>Giảm trừ trực tiếp</span>
-                        <span>-${Number(bill.discount).toLocaleString()}đ</span>
-                    </div>
-                ` : ''}
-
-                <div class="flex justify-between pt-2 border-t-2 border-dashed border-slate-200 text-sm font-black text-indigo-600">
-                    <span>TỔNG CỘNG:</span>
-                    <span>${Math.round(bill.totalAmount).toLocaleString()}đ</span>
-                </div>
-            </div>
-
-            <div class="space-y-2 pt-2">
-                <button onclick="copyBillText('${year}', '${month}', '${billId}')" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all">
-                    <i class="fa-solid fa-copy"></i> Sao chép tin nhắn gửi Zalo
+            <!-- CÁC NÚT XUẤT HÌNH ẢNH GỬI ZALO -->
+            <div class="grid grid-cols-2 gap-2 pt-1">
+                <button onclick="exportBillImage('${bill.roomNumber}', '${bill.month}', 'copy')" class="py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all">
+                    <i class="fa-solid fa-copy"></i> Copy ảnh (Dán Zalo)
                 </button>
-                <button onclick="closeModal()" class="w-full py-2 bg-slate-100 text-slate-500 rounded-xl font-bold text-xs uppercase">
-                    Đóng
+                <button onclick="exportBillImage('${bill.roomNumber}', '${bill.month}', 'download')" class="py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all">
+                    <i class="fa-solid fa-download"></i> Tải ảnh PNG
                 </button>
             </div>
+            
+            <button onclick="closeModal()" class="w-full py-2 bg-slate-100 text-slate-500 rounded-xl font-bold text-xs uppercase">
+                Đóng
+            </button>
         </div>
     `;
+
+    if (autoExport) {
+        setTimeout(() => exportBillImage(bill.roomNumber, bill.month, 'copy'), 250);
+    }
 };
 
-window.copyBillText = (year, month, billId) => {
-    const bill = allBills.find(b => b.id === billId);
-    if (!bill) return;
+window.exportBillImage = async (roomNumber, month, action = 'copy') => {
+    const receiptEl = document.getElementById('billReceiptCard');
+    if (!receiptEl) return;
 
-    const e = bill.electric || { old: 0, new: 0, usage: 0, cost: 0, rate: 0 };
-    const w = bill.water || { old: 0, new: 0, usage: 0, cost: 0, rate: 0, type: 'm3' };
-    const services = Array.isArray(bill.services) ? bill.services : [];
-
-    let waterStr = '';
-    if (w.type === 'person') {
-        waterStr = `3. Tiền nước (theo người): ${Number(w.cost || 0).toLocaleString()}đ\n`;
-    } else if (w.type === 'room') {
-        waterStr = `3. Tiền nước (khoán phòng): ${Number(w.cost || 0).toLocaleString()}đ\n`;
-    } else {
-        waterStr = `3. Tiền nước (${w.usage} m³: ${w.old} -> ${w.new}): ${Number(w.cost || 0).toLocaleString()}đ\n`;
+    if (typeof html2canvas === 'undefined') {
+        alert("Đang tải thư viện xuất ảnh, vui lòng thử lại sau 2 giây!");
+        return;
     }
 
-    let msg = `🏠 THÔNG BÁO TIỀN PHÒNG THÁNG ${bill.month}/${bill.year}\n`;
-    msg += `📍 Phòng: ${bill.roomNumber} - Khách thuê: ${bill.tenantName}\n`;
-    msg += `---------------------------------\n`;
-    msg += `1. Tiền phòng: ${Number(bill.roomAmount || bill.basePrice || 0).toLocaleString()}đ\n`;
-    msg += `2. Tiền điện (${e.usage} kWh: ${e.old} -> ${e.new}): ${Number(e.cost || 0).toLocaleString()}đ\n`;
-    msg += waterStr;
-    
-    if (services.length > 0) {
-        services.forEach((s, idx) => {
-            msg += `${idx + 4}. ${s.name.replace(/_/g, ' ')}: ${Number(s.price || 0).toLocaleString()}đ\n`;
+    try {
+        const canvas = await html2canvas(receiptEl, {
+            scale: 3,
+            backgroundColor: '#ffffff',
+            useCORS: true,
+            logging: false
         });
-    }
-    
-    if (bill.discount > 0) {
-        msg += `* Giảm giá: -${Number(bill.discount).toLocaleString()}đ\n`;
-    }
-    msg += `---------------------------------\n`;
-    msg += `👉 TỔNG TIỀN CẦN THANH TOÁN: ${Math.round(bill.totalAmount).toLocaleString()}đ\n`;
-    msg += `Trạng thái: ${bill.status === 'paid' ? 'ĐÃ THANH TOÁN' : 'CHƯA THANH TOÁN'}\n`;
-    msg += `Quý khách vui lòng thanh toán đúng hạn. Trân trọng cảm ơn!`;
 
-    navigator.clipboard.writeText(msg);
-    alert("Đã sao chép bảng kê hóa đơn! Bạn có thể dán (Paste) để gửi ngay qua Zalo cho khách.");
+        const fileName = `PhieuThu_P${roomNumber}_Thang${month}.png`;
+
+        if (action === 'download') {
+            const link = document.createElement('a');
+            link.download = fileName;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+            return;
+        }
+
+        canvas.toBlob(async (blob) => {
+            if (!blob) return;
+
+            if (navigator.clipboard && window.ClipboardItem) {
+                try {
+                    const item = new ClipboardItem({ 'image/png': blob });
+                    await navigator.clipboard.write([item]);
+                    alert("✅ Đã sao chép hình ảnh Phiếu Thu!\nBạn chỉ cần mở Zalo và bấm Dán (Paste / Ctrl+V) để gửi ngay cho khách.");
+                    return;
+                } catch (clipErr) {
+                    console.log("Clipboard image không hỗ trợ, chuyển sang Web Share / Download:", clipErr);
+                }
+            }
+
+            const file = new File([blob], fileName, { type: 'image/png' });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                try {
+                    await navigator.share({
+                        files: [file],
+                        title: `Phiếu thu P.${roomNumber} Tháng ${month}`
+                    });
+                    return;
+                } catch (shareErr) {
+                    console.log("Người dùng hủy chia sẻ:", shareErr);
+                }
+            }
+
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.download = fileName;
+            link.href = url;
+            link.click();
+            URL.revokeObjectURL(url);
+            alert("📥 Đã tải hình ảnh Phiếu Thu về máy! Bạn có thể chọn ảnh này trong Zalo để gửi cho khách.");
+        }, 'image/png');
+
+    } catch (e) {
+        alert("Lỗi khi tạo hình ảnh phiếu thu: " + e.message);
+    }
 };
 
 window.payQuick = async (year, month, billId) => {
@@ -1110,7 +1181,6 @@ window.viewFullImage = (src, title = "Xem ảnh CCCD") => {
     `;
 };
 
-// Đổi nhanh trạng thái đăng ký tạm trú (Đã đăng ký <-> Chưa đăng ký)
 window.toggleMemberTamTru = async (roomId, memberIndex) => {
     const r = rooms.find(room => room.id === roomId);
     if (!r) return;
@@ -1439,7 +1509,6 @@ function renderRoomDetail(id, container) {
                                             <span class="text-[8px] font-black uppercase px-1.5 py-0.2 rounded ${idx === 0 ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-500'}">
                                                 ${idx === 0 ? 'Trưởng phòng' : 'Ở cùng'}
                                             </span>
-                                            <!-- Nút đổi nhanh tình trạng tạm trú (Click để chuyển đổi) -->
                                             <button onclick="toggleMemberTamTru('${id}', ${idx})" title="Bấm để đổi trạng thái tạm trú" class="text-[8px] font-black uppercase px-1.5 py-0.2 rounded transition-all cursor-pointer ${isTamTru ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200' : 'bg-amber-100 text-amber-700 hover:bg-amber-200'}">
                                                 <i class="fa-solid ${isTamTru ? 'fa-circle-check' : 'fa-clock'} mr-0.5"></i> ${isTamTru ? 'Đã tạm trú' : 'Chưa tạm trú'}
                                             </button>
@@ -1463,7 +1532,6 @@ function renderRoomDetail(id, container) {
                     `}).join('')}
                 </div>
 
-                <!-- ẢNH CCCD LƯU TRỮ -->
                 <div class="bg-white p-3 rounded-2xl border border-slate-200/80 space-y-1.5">
                     <span class="text-[10px] font-extrabold uppercase text-slate-500 block">Hình ảnh CCCD lưu trữ</span>
                     <div class="grid grid-cols-2 gap-2">
@@ -1724,7 +1792,6 @@ window.updateStatus = async (id, status) => {
     closeModal();
 };
 
-// Modal mở form chỉnh sửa đơn giá điện & 3 cách tính nước riêng cho phòng đang ở
 window.openEditRoomRatesModal = (roomId) => {
     const r = rooms.find(room => room.id === roomId);
     if (!r) return;
@@ -2380,7 +2447,7 @@ window.testTelegramMessage = async () => {
 
     if (!botToken || !chatId) return alert("Vui lòng điền đủ Bot Token và Chat ID!");
 
-    const text = "🔔 [HOMESTECH 2026] Thông báo thử nghiệm kết nối Telegram Bot thành công!";
+    const text = "🔔 [NEXA HOUSE 2026] Thông báo thử nghiệm kết nối Telegram Bot thành công!";
     try {
         const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
             method: "POST",
@@ -2400,7 +2467,7 @@ window.sendTelegramBroadcast = async () => {
         return alert("Vui lòng cấu hình Bot Token và Chat ID tại Tab Cài Đặt trước!");
     }
     const dueCount = rooms.filter(r => r.status === 'occupied').length;
-    const text = `📢 BÁO CÁO HOMESTECH:\n- Tổng phòng đang ở: ${dueCount}\n- Kiểm tra và thu tiền phòng đúng hạn.`;
+    const text = `📢 BÁO CÁO NEXA HOUSE:\n- Tổng phòng đang ở: ${dueCount}\n- Kiểm tra và thu tiền phòng đúng hạn.`;
     
     await fetch(`https://api.telegram.org/bot${teleConfig.botToken}/sendMessage`, {
         method: "POST",
@@ -2421,6 +2488,12 @@ window.sendTenantReminderSMS = (roomId) => {
     const r = rooms.find(room => room.id === roomId);
     if (!r) return;
 
+    const latestBill = allBills.find(b => b.roomId === roomId);
+    if (latestBill) {
+        viewBillDetailModal(latestBill.year, latestBill.month, latestBill.id, false);
+        return;
+    }
+
     const currentMonth = new Date().getMonth() + 1;
     let msg = defaultBillTemplate
         .replace('{ten}', r.tenantName || 'Bạn')
@@ -2429,7 +2502,7 @@ window.sendTenantReminderSMS = (roomId) => {
         .replace('{tien}', (r.debtAmount || r.basePrice || 0).toLocaleString());
 
     navigator.clipboard.writeText(msg);
-    alert(`Đã sao chép tin nhắn gửi khách:\n\n${msg}`);
+    alert(`Đã sao chép tin nhắn nhắc cước:\n\n${msg}`);
 };
 
 window.closeModal = () => document.getElementById('mainModal').classList.add('hidden');
