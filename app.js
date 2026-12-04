@@ -57,6 +57,55 @@ function getClusterRoomLabel(mainRoom) {
     return cluster.map(r => r.roomNumber).join(' + ');
 }
 
+// Hàm gửi thông báo hóa đơn chốt sổ qua @NexaHouse_Bot tới Telegram khách thuê
+async function sendTelegramBillToTenant(mainRoom, billData) {
+    if (!teleConfig?.botToken || !mainRoom?.tenantTeleChatId) return false;
+
+    const baseUrl = window.location.href.substring(0, window.location.href.lastIndexOf('/') + 1);
+    const portalLink = `${baseUrl}khachthuephong.html?room=${encodeURIComponent(mainRoom.roomNumber)}`;
+    const totalFormatted = roundThousand(billData.totalAmount).toLocaleString();
+    const isPaid = billData.status === 'paid';
+
+    const lines = [
+        `🧾 *THÔNG BÁO TIỀN PHÒNG THÁNG ${billData.month}/${billData.year}*`,
+        `• Phòng: *P.${billData.roomNumber}* (${mainRoom.tenantName || 'Cư dân'})`,
+        `• Tiền phòng (${billData.prepaidMonths || 1} tháng): ${Number(billData.roomAmount || 0).toLocaleString()}đ`,
+        `• Tiền điện (${billData.electric?.usage || 0} kWh): ${Number(billData.electric?.cost || 0).toLocaleString()}đ`,
+        `• Tiền nước: ${Number(billData.water?.cost || 0).toLocaleString()}đ`
+    ];
+
+    if (Number(billData.servicesAmount || 0) > 0) {
+        lines.push(`• Dịch vụ khác: ${Number(billData.servicesAmount).toLocaleString()}đ`);
+    }
+    if (Number(billData.discount || 0) > 0) {
+        lines.push(`• Giảm trừ: -${Number(billData.discount).toLocaleString()}đ`);
+    }
+
+    lines.push(
+        `━━━━━━━━━━━━━━━━━━`,
+        `💰 *TỔNG CỘNG: ${totalFormatted}đ*`,
+        `📌 Trạng thái: ${isPaid ? '✅ Đã thanh toán' : '⏳ Chưa thanh toán (Hạn 01 - 05 đầu tháng)'}`,
+        `👉 Xem chi tiết & tải phiếu thu: ${portalLink}`
+    );
+
+    try {
+        const res = await fetch(`https://api.telegram.org/bot${teleConfig.botToken}/sendMessage`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                chat_id: mainRoom.tenantTeleChatId,
+                text: lines.join('\n'),
+                parse_mode: "Markdown"
+            })
+        });
+        const data = await res.json();
+        return Boolean(data.ok);
+    } catch (err) {
+        console.warn("Lỗi gửi Telegram hóa đơn cho khách:", err);
+        return false;
+    }
+}
+
 window.toggleWaterInputType = (type) => {
     const label = document.getElementById('ci-water-label');
     if (!label) return;
@@ -267,7 +316,6 @@ function renderDueRooms() {
     const badge = document.getElementById('due-count-badge');
     if (!list) return;
 
-    // Chỉ xét các phòng chính (bỏ qua các phòng phụ đã gộp vào phòng chính để tránh trùng lặp cảnh báo)
     const occupiedRooms = rooms.filter(r => r.status === 'occupied' && !r.mergedInto);
     const today = new Date();
     
@@ -438,9 +486,12 @@ function renderRooms() {
                         </div>
                     </div>
 
-                    <span class="text-[8px] font-black px-2 py-0.5 rounded-lg uppercase tracking-wider ${theme.badgeBg}">
-                        ${theme.badgeText}
-                    </span>
+                    <div class="flex items-center gap-1">
+                        ${r.tenantTeleChatId && !parentRoom ? `<i class="fa-brands fa-telegram text-sky-500 text-xs" title="Đã liên kết Telegram"></i>` : ''}
+                        <span class="text-[8px] font-black px-2 py-0.5 rounded-lg uppercase tracking-wider ${theme.badgeBg}">
+                            ${theme.badgeText}
+                        </span>
+                    </div>
                 </div>
 
                 <div class="pt-2 border-t border-slate-100/80 flex items-center justify-between text-xs">
@@ -463,7 +514,6 @@ function renderFinance() {
     const container = document.getElementById('view-finance'); 
     if (!container) return;
     
-    // Chỉ hiển thị các phòng chính (các phòng phụ đã được gộp tự động vào phòng chính)
     const activeMainRooms = rooms.filter(r => r.status === 'occupied' && !r.mergedInto);
     const currentMonth = new Date().getMonth() + 1;
     const currentYear = new Date().getFullYear();
@@ -472,7 +522,7 @@ function renderFinance() {
         <div class="space-y-4 animate-in fade-in duration-300">
             <div class="px-1">
                 <h2 class="font-extrabold text-slate-800 text-base">Tính tiền & Chốt sổ</h2>
-                <p class="text-[10px] text-slate-400 font-semibold uppercase">Hỗ trợ chốt gộp nhiều phòng trên 1 hóa đơn</p>
+                <p class="text-[10px] text-slate-400 font-semibold uppercase">Hỗ trợ chốt gộp nhiều phòng trên 1 hóa đơn & gửi tự động Telegram</p>
             </div>
 
             <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-200/80 space-y-4">
@@ -496,7 +546,8 @@ function renderFinance() {
                         ${activeMainRooms.map(r => {
                             const clusterLabel = getClusterRoomLabel(r);
                             const isMerged = clusterLabel.includes('+');
-                            return `<option value="${r.id}">Phòng ${clusterLabel} ${isMerged ? '[Gộp]' : ''} - ${r.tenantName}</option>`;
+                            const hasTele = r.tenantTeleChatId ? ' ✈️' : '';
+                            return `<option value="${r.id}">Phòng ${clusterLabel} ${isMerged ? '[Gộp]' : ''} - ${r.tenantName}${hasTele}</option>`;
                         }).join('')}
                     </select>
                 </div>
@@ -521,7 +572,6 @@ window.renderSpecificRoomFinance = (id) => {
     const year = parseInt(document.getElementById('financeYear').value) || new Date().getFullYear();
     const daysInMonth = new Date(year, month, 0).getDate();
 
-    // Tính tổng tiền phòng của cả cụm (tính lẻ từng phòng nếu phòng nào mới vào giữa tháng)
     let totalFirstMonthPrice = 0;
     let totalBaseClusterPrice = 0;
     let prorateNotes = [];
@@ -544,7 +594,6 @@ window.renderSpecificRoomFinance = (id) => {
     const waterCalcType = r.waterCalcType || 'm3';
     const otherServices = Object.keys(config).filter(k => !isElectricOrWaterService(k));
 
-    // Render từng đồng hồ điện của từng phòng trong cụm
     const electricCardsHTML = cluster.map((rm, idx) => {
         const lastE = Number(rm.lastElectric || 0);
         const rateElectric = Number(rm.electricRate || config.electric || config.gia_dien || config.dien || 3500);
@@ -578,6 +627,13 @@ window.renderSpecificRoomFinance = (id) => {
                 </div>
             ` : ''}
 
+            ${r.tenantTeleChatId ? `
+                <div class="bg-sky-50 border border-sky-200 px-3 py-2 rounded-2xl flex items-center justify-between text-[11px] text-sky-800">
+                    <span class="font-bold flex items-center gap-1.5"><i class="fa-brands fa-telegram text-sky-500 text-sm"></i> Sẽ tự động gửi hóa đơn qua @NexaHouse_Bot</span>
+                    <span class="text-[10px] font-mono bg-white px-2 py-0.5 rounded border border-sky-200">${r.tenantTeleChatId}</span>
+                </div>
+            ` : ''}
+
             <div class="bg-gradient-to-r from-indigo-600 to-blue-600 p-4 rounded-2xl text-white shadow-md space-y-3">
                 <div class="flex justify-between items-center">
                     <div>
@@ -606,7 +662,6 @@ window.renderSpecificRoomFinance = (id) => {
                 </div>
             </div>
 
-            <!-- KHỐI ĐIỆN (TỰ ĐỘNG HIỂN THỊ TỪNG ĐỒNG HỒ THEO SỐ PHÒNG GỘP) -->
             <div class="space-y-2">
                 <span class="text-[10px] font-extrabold uppercase text-slate-400 ml-1">Chỉ số đồng hồ điện (${cluster.length} đồng hồ)</span>
                 <div class="${isMerged ? 'space-y-2.5' : ''}">
@@ -614,7 +669,6 @@ window.renderSpecificRoomFinance = (id) => {
                 </div>
             </div>
 
-            <!-- KHỐI NƯỚC -->
             <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-1.5">
                 <div class="flex justify-between items-center text-[10px] text-slate-500 font-bold uppercase">
                     <span><i class="fa-solid fa-droplet text-blue-500 mr-1"></i>Tiền Nước</span>
@@ -673,7 +727,6 @@ window.changeFinanceWaterMode = (roomId, mode) => {
     const lastW = Number(r.lastWater || 0);
     const rateWater = Number(r.waterRate || config.water || config.gia_nuoc || config.nuoc || 15000);
     
-    // Tổng số thành viên của cả cụm phòng
     let totalMembers = 0;
     cluster.forEach(rm => {
         totalMembers += (Array.isArray(rm.members) && rm.members.length > 0) ? rm.members.length : 1;
@@ -732,7 +785,6 @@ window.updateLiveTotal = (roomId) => {
     const prepaidMonths = Math.max(1, Number(document.getElementById('prepaidMonths')?.value) || 1);
     const discount = Number(document.getElementById('discountAmount')?.value) || 0;
     
-    // Tính tổng tiền điện của tất cả đồng hồ trong cụm phòng
     let totalECost = 0;
     document.querySelectorAll('.fin-electric-input').forEach(elE => {
         const subId = elE.getAttribute('data-room-id');
@@ -795,7 +847,6 @@ window.finalizeBill = async (roomId, isPaid) => {
     const cluster = getRoomCluster(r);
     const clusterLabel = getClusterRoomLabel(r);
 
-    // Kiểm tra và thu thập chỉ số điện từng phòng trong cụm
     const electricMeters = [];
     let totalElectricUsage = 0;
     let totalElectricCost = 0;
@@ -930,7 +981,6 @@ window.finalizeBill = async (roomId, isPaid) => {
         nextPayDate.setMonth(nextPayDate.getMonth() + prepaidMonths);
         const nextPayStr = nextPayDate.toISOString().split('T')[0];
 
-        // Cập nhật chỉ số điện mới cho TẤT CẢ các phòng trong cụm
         for (const meter of electricMeters) {
             const isMain = (meter.roomId === roomId);
             const updates = {
@@ -944,8 +994,14 @@ window.finalizeBill = async (roomId, isPaid) => {
             }
             await update(ref(db, `rooms/${meter.roomId}`), updates);
         }
-        
-        alert(`Đã ${isPaid ? 'thu tiền' : 'lưu nợ'} P.${clusterLabel} (${totalAmount.toLocaleString()}đ) thành công!`);
+
+        // Gửi tự động hóa đơn tới Telegram của khách thuê (nếu đã nhập Chat ID)
+        const sentTele = await sendTelegramBillToTenant(r, billData);
+        const teleNotice = sentTele
+            ? "\n✈️ Đã tự động gửi thông báo hóa đơn qua @NexaHouse_Bot tới Telegram của khách!"
+            : "";
+
+        alert(`Đã ${isPaid ? 'thu tiền' : 'lưu nợ'} P.${clusterLabel} (${totalAmount.toLocaleString()}đ) thành công!${teleNotice}`);
         renderFinance();
         if (newBillRef && newBillRef.key) {
             viewBillDetailModal(year, month, newBillRef.key, false);
@@ -1092,6 +1148,7 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
     const services = Array.isArray(bill.services) ? bill.services : [];
     const isPaid = bill.status === 'paid';
     const roundedTotal = roundThousand(bill.totalAmount);
+    const targetRoom = rooms.find(rm => rm.id === bill.roomId);
 
     let waterDetailSub = `Số cũ: ${w.old} → Số mới: ${w.new} (${Number(w.rate || 0).toLocaleString()}đ/m³)`;
     let waterTitle = `Tiền nước (${w.usage} m³)`;
@@ -1103,12 +1160,10 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
         waterDetailSub = w.note || `Khoán cố định theo tháng`;
     }
 
-    // Chi tiết tiền phòng nếu gộp nhiều phòng
     const roomSubLine = (Array.isArray(bill.roomBreakdown) && bill.roomBreakdown.length > 1)
         ? `<p class="text-[9px] text-slate-400 font-medium">${bill.roomBreakdown.map(rb => `P.${rb.roomNumber}: ${Number(rb.basePrice).toLocaleString()}đ`).join(' + ')}</p>`
         : '';
 
-    // Chi tiết các đồng hồ điện nếu gộp nhiều phòng
     const hasMultiMeters = Array.isArray(e.meters) && e.meters.length > 1;
     const electricSubLines = hasMultiMeters
         ? e.meters.map(m => `<p class="text-[9px] text-slate-400 font-medium">• P.${m.roomNumber}: ${m.old} → ${m.new} (${m.usage} kWh × ${Number(m.rate).toLocaleString()}đ = ${Number(m.cost).toLocaleString()}đ)</p>`).join('')
@@ -1206,6 +1261,12 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
                     <i class="fa-solid fa-download"></i> Tải ảnh PNG
                 </button>
             </div>
+
+            ${targetRoom?.tenantTeleChatId ? `
+                <button onclick="resendBillToTenantTelegram('${billId}')" class="w-full py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all">
+                    <i class="fa-brands fa-telegram text-sm"></i> Gửi lại qua @NexaHouse_Bot
+                </button>
+            ` : ''}
             
             <button onclick="closeModal()" class="w-full py-2 bg-slate-100 text-slate-500 rounded-xl font-bold text-xs uppercase">
                 Đóng
@@ -1215,6 +1276,21 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
 
     if (autoExport) {
         setTimeout(() => exportBillImage(bill.roomNumber, bill.month, 'copy'), 250);
+    }
+};
+
+window.resendBillToTenantTelegram = async (billId) => {
+    const bill = allBills.find(b => b.id === billId);
+    if (!bill) return;
+    const targetRoom = rooms.find(rm => rm.id === bill.roomId);
+    if (!targetRoom || !targetRoom.tenantTeleChatId) {
+        return alert("Phòng này chưa liên kết Telegram Chat ID!");
+    }
+    const ok = await sendTelegramBillToTenant(targetRoom, bill);
+    if (ok) {
+        alert(`✅ Đã gửi thông báo hóa đơn T${bill.month}/${bill.year} tới Telegram của P.${bill.roomNumber}!`);
+    } else {
+        alert("❌ Gửi thất bại. Vui lòng kiểm tra Bot Token hoặc Chat ID của khách!");
     }
 };
 
@@ -1410,10 +1486,62 @@ window.copyTenantPortalLink = (roomNumber) => {
     const baseUrl = window.location.href.substring(0, window.location.href.lastIndexOf('/') + 1);
     const link = `${baseUrl}khachthuephong.html?room=${encodeURIComponent(roomNumber)}`;
     navigator.clipboard.writeText(link);
-    alert(`✅ Đã sao chép link Cổng Khách Thuê Phòng ${roomNumber}:\n${link}\n\nKhách chỉ cần nhập 4 số cuối SĐT hoặc CCCD để đăng nhập xem hóa đơn & báo sửa chữa.`);
+    alert(`✅ Đã sao chép link Cổng Khách Thuê Phòng ${roomNumber}:\n${link}\n\nKhách có thể nhập 4 số cuối SĐT/CCCD để đăng nhập, cài đặt Telegram (@NexaHouse_Bot) nhận hóa đơn tự động & báo sửa chữa.`);
 };
 
-// Mở modal gộp thêm phòng vào phòng chính
+window.openEditRoomTeleModal = (roomId) => {
+    const r = rooms.find(room => room.id === roomId);
+    if (!r) return;
+
+    const modal = document.getElementById('mainModal');
+    const content = document.getElementById('modalContent');
+    modal.classList.remove('hidden');
+
+    content.innerHTML = `
+        <div class="space-y-4 text-slate-800">
+            <div class="flex justify-between items-center pb-2 border-b border-slate-100">
+                <div>
+                    <h3 class="text-base font-black uppercase text-sky-600">Telegram Nhận Hóa Đơn</h3>
+                    <p class="text-[10px] font-bold text-slate-400">Phòng ${r.roomNumber} - ${r.tenantName || 'Khách thuê'}</p>
+                </div>
+                <button onclick="openModal('detail', '${roomId}')" class="w-7 h-7 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
+                    <i class="fa-solid fa-times text-xs"></i>
+                </button>
+            </div>
+
+            <div class="bg-sky-50 border border-sky-100 p-3 rounded-2xl text-[11px] text-sky-900 space-y-1">
+                <p class="font-bold"><i class="fa-brands fa-telegram text-sky-500 mr-1"></i>Bot gửi thông báo: @NexaHouse_Bot</p>
+                <p class="text-[10px] text-sky-700">Khách cần mở <strong>@NexaHouse_Bot</strong> trên Telegram và bấm <strong>Start</strong> trước khi nhận tin nhắn hóa đơn chốt sổ cuối tháng.</p>
+            </div>
+
+            <div class="space-y-1">
+                <label class="text-[10px] font-bold text-slate-500 uppercase ml-1">Telegram Chat ID của khách</label>
+                <input type="text" id="edit-room-tele-id" value="${r.tenantTeleChatId || ''}" placeholder="Nhập dãy số Chat ID (VD: 123456789)"
+                    class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-black text-sky-700 outline-none focus:border-sky-500">
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" onclick="openModal('detail', '${roomId}')" class="py-2.5 bg-slate-100 text-slate-600 rounded-xl font-bold text-xs uppercase">Hủy</button>
+                <button type="button" onclick="saveRoomTeleChatId('${roomId}')" class="py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-xs uppercase shadow-md">Lưu Chat ID</button>
+            </div>
+        </div>
+    `;
+};
+
+window.saveRoomTeleChatId = async (roomId) => {
+    const chatId = document.getElementById('edit-room-tele-id')?.value.trim() || '';
+    if (chatId && !/^-?\d+$/.test(chatId)) {
+        return alert("Telegram Chat ID chỉ bao gồm các chữ số!");
+    }
+    try {
+        await update(ref(db, `rooms/${roomId}`), { tenantTeleChatId: chatId });
+        alert(chatId ? "✅ Đã cập nhật Telegram Chat ID cho phòng!" : "Đã xóa liên kết Telegram của phòng.");
+        openModal('detail', roomId);
+    } catch (e) {
+        alert("Lỗi cập nhật Chat ID: " + e.message);
+    }
+};
+
 window.openMergeRoomsModal = (mainRoomId) => {
     const mainRoom = rooms.find(r => r.id === mainRoomId);
     if (!mainRoom) return;
@@ -1422,7 +1550,6 @@ window.openMergeRoomsModal = (mainRoomId) => {
     const content = document.getElementById('modalContent');
     modal.classList.remove('hidden');
 
-    // Lấy các phòng đang ở (occupied) khác phòng chính, chưa bị gộp vào phòng khác và không phải là phòng chính của cụm khác
     const candidateRooms = rooms.filter(r => {
         if (r.id === mainRoomId) return false;
         if (r.status !== 'occupied') return false;
@@ -1849,9 +1976,26 @@ function renderRoomDetail(id, container) {
             `;
         }
 
+        const teleBannerHTML = !parentRoom ? `
+            <div class="bg-sky-50/80 border border-sky-200/80 p-3 rounded-2xl flex items-center justify-between gap-2 text-xs">
+                <div>
+                    <span class="text-[9px] font-black uppercase text-sky-700 flex items-center gap-1">
+                        <i class="fa-brands fa-telegram text-sky-500"></i> Telegram (@NexaHouse_Bot)
+                    </span>
+                    <span class="font-bold text-slate-700 text-[11px] block mt-0.5">
+                        ${r.tenantTeleChatId ? `Chat ID: <span class="font-mono text-sky-700">${r.tenantTeleChatId}</span>` : 'Khách chưa liên kết Chat ID'}
+                    </span>
+                </div>
+                <button onclick="openEditRoomTeleModal('${id}')" class="bg-sky-600 hover:bg-sky-700 text-white px-2.5 py-1.5 rounded-xl font-bold text-[10px] uppercase shadow-sm active:scale-95 transition-all">
+                    ${r.tenantTeleChatId ? 'Sửa ID' : 'Nhập ID'}
+                </button>
+            </div>
+        ` : '';
+
         actionHTML = `
             <div class="space-y-3">
                 ${mergeBannerHTML}
+                ${teleBannerHTML}
 
                 <div class="flex justify-between items-center px-1">
                     <span class="text-xs font-black uppercase text-indigo-900 flex items-center gap-1.5">
@@ -2147,7 +2291,6 @@ window.updateStatus = async (id, status) => {
         return;
     }
 
-    // Nếu phòng trả là phòng chính, giải phóng liên kết gộp cho các phòng phụ
     if (status === 'empty') {
         const subRooms = getMergedSubRooms(id);
         for (const sub of subRooms) {
@@ -2160,6 +2303,7 @@ window.updateStatus = async (id, status) => {
         updates.tenantName = null;
         updates.tenantPhone = null;
         updates.tenantCCCD = null;
+        updates.tenantTeleChatId = null;
         updates.members = null;
         updates.depositAmount = 0;
         updates.checkInDate = null;
@@ -3002,7 +3146,7 @@ window.saveTelegramSettings = async () => {
     const chatId = document.getElementById('cfg-tele-chatid').value.trim();
     await update(ref(db, 'system_settings/tele'), { botToken, chatId });
     teleConfig = { botToken, chatId };
-    alert("Đã lưu cấu hình Telegram thành công!");
+    alert("Đã lưu cấu hình Telegram (@NexaHouse_Bot) thành công!");
 };
 
 window.testTelegramMessage = async () => {
@@ -3011,7 +3155,7 @@ window.testTelegramMessage = async () => {
 
     if (!botToken || !chatId) return alert("Vui lòng điền đủ Bot Token và Chat ID!");
 
-    const text = "🔔 [NEXA HOUSE 2026] Thông báo thử nghiệm kết nối Telegram Bot thành công!";
+    const text = "🔔 [NEXA HOUSE 2026] Thông báo thử nghiệm kết nối @NexaHouse_Bot thành công!";
     try {
         const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
             method: "POST",
@@ -3059,7 +3203,7 @@ window.saveBillTemplate = async () => {
     alert("Đã lưu mẫu tin nhắn thành công!");
 };
 
-window.sendTenantReminderSMS = (roomId) => {
+window.sendTenantReminderSMS = async (roomId) => {
     const r = rooms.find(room => room.id === roomId);
     if (!r) return;
 
@@ -3080,6 +3224,22 @@ window.sendTenantReminderSMS = (roomId) => {
         .replace('{tien}', roundThousand(targetRoom.debtAmount || targetRoom.basePrice || 0).toLocaleString());
 
     navigator.clipboard.writeText(msg);
+
+    if (teleConfig?.botToken && targetRoom.tenantTeleChatId) {
+        try {
+            const res = await fetch(`https://api.telegram.org/bot${teleConfig.botToken}/sendMessage`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ chat_id: targetRoom.tenantTeleChatId, text: msg })
+            });
+            const data = await res.json();
+            if (data.ok) {
+                alert(`✅ Đã gửi thông báo nhắc cước qua @NexaHouse_Bot tới Telegram của P.${getClusterRoomLabel(targetRoom)} (và sao chép nội dung)!`);
+                return;
+            }
+        } catch (e) {}
+    }
+
     alert(`Đã sao chép tin nhắn nhắc cước:\n\n${msg}`);
 };
 
