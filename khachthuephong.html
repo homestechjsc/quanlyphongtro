@@ -108,7 +108,7 @@
 
                 <!-- TAB 1: TỔNG QUAN PHÒNG & CẢNH BÁO -->
                 <div id="tview-home" class="space-y-4">
-                    <div id="paymentAlertBanner"></div>
+                    <div id="paymentAlertBanner" class="hidden"></div>
 
                     <div class="bg-gradient-to-br from-indigo-700 via-indigo-600 to-blue-600 rounded-3xl p-5 text-white shadow-xl shadow-indigo-100 space-y-4">
                         <div class="flex justify-between items-start">
@@ -219,7 +219,7 @@
                     </div>
                 </div>
 
-                <!-- CHỮ KÝ BẢN QUYỀN TỐI GIẢN (BẤM VÀO ĐỂ XEM CHI TIẾT DỊCH VỤ) -->
+                <!-- CHỮ KÝ BẢN QUYỀN TỐI GIẢN -->
                 <footer class="pt-3 text-center">
                     <button onclick="openAboutHomestechModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200/80 text-[11px] font-semibold text-slate-500 hover:border-indigo-300 hover:text-indigo-600 shadow-2xs transition-all">
                         <span>Powered by <strong class="font-black text-slate-700">HOMESTECH JSC</strong></span>
@@ -294,7 +294,6 @@
         let teleConfig = { botToken: "", chatId: "" };
         let currentRoomId = localStorage.getItem('nexa_tenant_room_id') || null;
 
-        // MODAL GIỚI THIỆU HOMESTECH JSC KHI KHÁCH BẤM VÀO BẢN QUYỀN
         window.openAboutHomestechModal = () => {
             const modal = document.getElementById('tenantModal');
             const content = document.getElementById('tenantModalContent');
@@ -611,10 +610,10 @@
             const container = document.getElementById('paymentAlertBanner');
             const dot = document.getElementById('unpaidBadgeDot');
             const unpaidBills = bills.filter(b => b.status !== 'paid');
-            const cycle = getBillingCycleInfo();
 
             if (unpaidBills.length > 0) {
                 dot.classList.remove('hidden');
+                container.classList.remove('hidden');
                 const totalUnpaid = unpaidBills.reduce((sum, b) => sum + roundThousand(b.totalAmount), 0);
                 container.innerHTML = `
                     <div class="bg-rose-50 border-2 border-rose-200 p-4 rounded-3xl flex items-center justify-between gap-3 shadow-sm">
@@ -636,48 +635,8 @@
             }
 
             dot.classList.add('hidden');
-
-            if (cycle.isPaymentWindow) {
-                container.innerHTML = `
-                    <div class="bg-amber-50 border border-amber-200 p-3.5 rounded-3xl flex items-center gap-3">
-                        <div class="w-9 h-9 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0">
-                            <i class="fa-solid fa-calendar-check"></i>
-                        </div>
-                        <div>
-                            <span class="text-[10px] font-black uppercase text-amber-700 block">Kỳ đóng tiền tháng ${cycle.billForMonth} (${cycle.payWindowLabel})</span>
-                            <p class="text-[11px] font-medium text-slate-600">Vui lòng kiểm tra hóa đơn chốt cuối tháng và thanh toán trước hết ngày 05.</p>
-                        </div>
-                    </div>
-                `;
-                return;
-            }
-
-            if (cycle.isClosingSoon) {
-                container.innerHTML = `
-                    <div class="bg-indigo-50 border border-indigo-200 p-3.5 rounded-3xl flex items-center gap-3">
-                        <div class="w-9 h-9 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                            <i class="fa-solid fa-gauge"></i>
-                        </div>
-                        <div>
-                            <span class="text-[10px] font-black uppercase text-indigo-700 block">Sắp chốt sổ cuối tháng (${cycle.closingDateLabel})</span>
-                            <p class="text-[11px] font-medium text-slate-600">Hóa đơn sẽ được chốt vào cuối tháng và đóng từ <strong class="text-slate-800">${cycle.payWindowLabel}</strong>.</p>
-                        </div>
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = `
-                <div class="bg-emerald-50/80 border border-emerald-200/80 p-3.5 rounded-3xl flex items-center gap-3">
-                    <div class="w-9 h-9 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                        <i class="fa-solid fa-circle-check"></i>
-                    </div>
-                    <div>
-                        <span class="text-[10px] font-black uppercase text-emerald-700 block">Đã hoàn tất cước kỳ trước</span>
-                        <p class="text-[11px] font-medium text-slate-600">Kỳ chốt sổ tiếp theo: <strong class="text-slate-800">${cycle.closingDateLabel}</strong> (Đóng từ ${cycle.payWindowLabel}).</p>
-                    </div>
-                </div>
-            `;
+            container.classList.add('hidden');
+            container.innerHTML = '';
         }
 
         function renderTenantBills() {
