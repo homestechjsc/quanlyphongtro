@@ -23,7 +23,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <!-- Thư viện chuyển HTML sang hình ảnh chất lượng cao (tương thích Tailwind CSS) -->
+    <!-- Thư viện chuyển HTML sang hình ảnh chất lượng cao -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html-to-image/1.11.11/html-to-image.min.js"></script>
     
     <style>
@@ -33,7 +33,6 @@
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
 
-        /* Style tối ưu khi in hoặc xuất PDF Hợp đồng thuê */
         @media print {
             body * { visibility: hidden; }
             #printableContract, #printableContract * { visibility: visible; }
@@ -70,7 +69,7 @@
                 <button onclick="openTransactionModal()" title="Tạo phiếu thu chi" class="bg-amber-50 text-amber-600 hover:bg-amber-100 w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold active:scale-95 transition-all">
                     <i class="fa-solid fa-money-bill-transfer text-sm"></i>
                 </button>
-                <button onclick="sendTelegramBroadcast()" title="Gửi thông báo Telegram" class="bg-sky-50 text-sky-600 hover:bg-sky-100 w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold transition-all">
+                <button onclick="sendTelegramBroadcast()" title="Gửi báo cáo Telegram" class="bg-sky-50 text-sky-600 hover:bg-sky-100 w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold transition-all">
                     <i class="fa-brands fa-telegram text-sm"></i>
                 </button>
                 <button onclick="openModal('add-room')" class="inline-flex items-center gap-1 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold px-3 py-2 rounded-xl shadow-md shadow-indigo-100 transition-all">
@@ -143,6 +142,20 @@
                         <span class="text-[9px] font-bold text-amber-600 uppercase block">Đã cọc</span>
                         <span id="stat-deposit" class="text-sm font-black text-amber-600">0</span>
                     </div>
+                </div>
+
+                <!-- Danh sách yêu cầu sửa chữa từ khách (hiển thị nhanh nếu có yêu cầu chưa xong) -->
+                <div id="dashMaintenanceBox" class="hidden bg-amber-50/70 p-4 rounded-3xl border border-amber-200 shadow-sm space-y-2.5">
+                    <div class="flex justify-between items-center">
+                        <h3 class="font-extrabold text-amber-900 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                            <i class="fa-solid fa-screwdriver-wrench text-amber-600"></i>
+                            <span>Sự cố khách báo mới</span>
+                        </h3>
+                        <button onclick="navigateTab('settings'); switchSettingSubTab('maintenance');" class="text-[10px] font-extrabold text-indigo-600 uppercase hover:underline">
+                            Xem tất cả →
+                        </button>
+                    </div>
+                    <div id="dashMaintenanceList" class="space-y-2"></div>
                 </div>
 
                 <!-- Danh sách nhắc việc / Cảnh báo sắp đến hạn thu tiền -->
@@ -229,21 +242,39 @@
             <!-- TAB 5: TRUNG TÂM CÀI ĐẶT -->
             <div id="view-settings" class="hidden space-y-4">
                 <div class="px-1">
-                    <h2 class="font-extrabold text-slate-800 text-base">Trung tâm cấu hình</h2>
-                    <p class="text-[10px] text-slate-400 font-semibold uppercase">Thiết lập đơn giá, phòng trọ, sổ quỹ thu chi & thông báo</p>
+                    <h2 class="font-extrabold text-slate-800 text-base">Trung tâm vận hành & Cài đặt</h2>
+                    <p class="text-[10px] text-slate-400 font-semibold uppercase">Sửa chữa bảo trì, sổ quỹ, đơn giá & phòng trọ</p>
                 </div>
 
                 <!-- Sub-nav chuyển đổi các mục cài đặt -->
-                <div class="flex bg-slate-200/70 p-1 rounded-2xl gap-1 text-[11px] font-bold">
-                    <button onclick="switchSettingSubTab('services')" id="subtab-services" class="flex-1 py-2 rounded-xl bg-white text-indigo-600 shadow-sm transition-all text-center">Dịch vụ</button>
-                    <button onclick="switchSettingSubTab('rooms_mgr')" id="subtab-rooms_mgr" class="flex-1 py-2 rounded-xl text-slate-500 transition-all text-center">Phòng</button>
-                    <button onclick="switchSettingSubTab('ledger')" id="subtab-ledger" class="flex-1 py-2 rounded-xl text-slate-500 transition-all text-center">Sổ Thu/Chi</button>
-                    <button onclick="switchSettingSubTab('telegram')" id="subtab-telegram" class="flex-1 py-2 rounded-xl text-slate-500 transition-all text-center">Telegram</button>
-                    <button onclick="switchSettingSubTab('template')" id="subtab-template" class="flex-1 py-2 rounded-xl text-slate-500 transition-all text-center">Mẫu gửi</button>
+                <div class="flex bg-slate-200/70 p-1 rounded-2xl gap-1 text-[10px] font-bold overflow-x-auto">
+                    <button onclick="switchSettingSubTab('maintenance')" id="subtab-maintenance" class="flex-1 py-2 px-1.5 rounded-xl bg-white text-indigo-600 shadow-sm transition-all text-center relative whitespace-nowrap">
+                        Sửa chữa
+                        <span id="maint-badge-dot" class="hidden inline-block w-1.5 h-1.5 rounded-full bg-rose-500 ml-0.5 align-top"></span>
+                    </button>
+                    <button onclick="switchSettingSubTab('services')" id="subtab-services" class="flex-1 py-2 px-1.5 rounded-xl text-slate-500 transition-all text-center whitespace-nowrap">Dịch vụ</button>
+                    <button onclick="switchSettingSubTab('rooms_mgr')" id="subtab-rooms_mgr" class="flex-1 py-2 px-1.5 rounded-xl text-slate-500 transition-all text-center whitespace-nowrap">Phòng</button>
+                    <button onclick="switchSettingSubTab('ledger')" id="subtab-ledger" class="flex-1 py-2 px-1.5 rounded-xl text-slate-500 transition-all text-center whitespace-nowrap">Thu/Chi</button>
+                    <button onclick="switchSettingSubTab('telegram')" id="subtab-telegram" class="flex-1 py-2 px-1.5 rounded-xl text-slate-500 transition-all text-center whitespace-nowrap">Telegram</button>
+                    <button onclick="switchSettingSubTab('template')" id="subtab-template" class="flex-1 py-2 px-1.5 rounded-xl text-slate-500 transition-all text-center whitespace-nowrap">Mẫu tin</button>
+                </div>
+
+                <!-- Section 0: Quản lý Yêu cầu Bảo trì / Sửa chữa từ khách -->
+                <div id="setting-sec-maintenance" class="space-y-3">
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs font-bold text-slate-600 uppercase">Yêu cầu sửa chữa từ khách</span>
+                        <select id="maintFilterStatus" onchange="renderAdminMaintenanceList()" class="bg-white border border-slate-200 rounded-xl px-2.5 py-1 text-[10px] font-bold text-slate-600 outline-none">
+                            <option value="all">Tất cả</option>
+                            <option value="pending">Chờ tiếp nhận</option>
+                            <option value="processing">Đang sửa chữa</option>
+                            <option value="done">Đã hoàn thành</option>
+                        </select>
+                    </div>
+                    <div id="adminMaintenanceList" class="space-y-2.5"></div>
                 </div>
 
                 <!-- Section 1: Quản lý chi phí & Dịch vụ -->
-                <div id="setting-sec-services" class="space-y-3">
+                <div id="setting-sec-services" class="hidden space-y-3">
                     <div class="flex justify-between items-center">
                         <span class="text-xs font-bold text-slate-600 uppercase">Đơn giá áp dụng</span>
                         <button onclick="openConfigModal()" class="bg-indigo-600 text-white px-3 py-1.5 rounded-xl font-bold text-[10px] uppercase shadow-sm">
@@ -297,7 +328,7 @@
                             <i class="fa-brands fa-telegram text-sky-500 text-xl"></i>
                             <div>
                                 <h4 class="font-extrabold text-xs text-slate-800">Thông báo qua Telegram Bot</h4>
-                                <p class="text-[9px] text-slate-400 font-medium">Nhận cảnh báo hạn đóng tiền phòng tự động</p>
+                                <p class="text-[9px] text-slate-400 font-medium">Nhận cảnh báo hạn đóng tiền phòng & bảo trì tự động</p>
                             </div>
                         </div>
 
@@ -352,9 +383,10 @@
                 <i class="fa-solid fa-receipt text-base"></i>
                 <span class="text-[9px] font-bold">Hóa đơn</span>
             </button>
-            <button onclick="navigateTab('settings')" id="nav-settings" class="nav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-slate-400 hover:text-slate-600 transition-all">
+            <button onclick="navigateTab('settings')" id="nav-settings" class="nav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-slate-400 hover:text-slate-600 transition-all relative">
                 <i class="fa-solid fa-sliders text-base"></i>
-                <span class="text-[9px] font-bold">Cài đặt</span>
+                <span class="text-[9px] font-bold">Quản trị</span>
+                <span id="nav-maint-dot" class="hidden absolute top-1 right-5 w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
             </button>
         </nav>
 
@@ -367,7 +399,6 @@
 
     </div>
 
-    <!-- Script điều hướng Tab Bar & Đăng ký PWA Service Worker -->
     <script>
         function navigateTab(tabName) {
             if (typeof window.switchTab === 'function') {
@@ -384,7 +415,6 @@
             }
         }
 
-        // Đăng ký Service Worker PWA
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('./sw.js')
