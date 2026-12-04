@@ -20,8 +20,29 @@ let allBills = [];
 let allTransactions = [];
 let allMaintenances = [];
 let config = { electric: 3500, water: 15000, internet: 50000, garbage: 30000, parking: 100000 };
-let teleConfig = { botToken: "", chatId: "" };
+let teleConfig = { botToken: "", chatId: "", botUsername: "NexaHouse_Bot" };
+let bankConfig = { bankId: "", accountNo: "", accountName: "", template: "compact2" };
 let defaultBillTemplate = "【NEXA HOUSE】Chào {ten}, hệ thống gửi bạn hóa đơn tiền phòng {phong} tháng {thang} với tổng số tiền cần thanh toán là: {tien}đ. Vui lòng thanh toán trước ngày 05 hàng tháng. Cảm ơn bạn!";
+
+const VIETQR_BANKS = [
+    { id: "MB", name: "MBBank (Quân Đội)" },
+    { id: "VCB", name: "Vietcombank" },
+    { id: "TCB", name: "Techcombank" },
+    { id: "BIDV", name: "BIDV" },
+    { id: "ICB", name: "VietinBank" },
+    { id: "ACB", name: "ACB (Á Châu)" },
+    { id: "VPB", name: "VPBank" },
+    { id: "TPB", name: "TPBank" },
+    { id: "STB", name: "Sacombank" },
+    { id: "VIB", name: "VIB" },
+    { id: "HDB", name: "HDBank" },
+    { id: "SHB", name: "SHB" },
+    { id: "OCB", name: "OCB" },
+    { id: "MSB", name: "MSB" },
+    { id: "VBA", name: "Agribank" },
+    { id: "CAKE", name: "CAKE by VPBank" },
+    { id: "TIMO", name: "Timo Digital Bank" }
+];
 
 function isElectricOrWaterService(key) {
     if (!key) return false;
@@ -39,23 +60,108 @@ function roundThousand(amount) {
     return Math.max(0, Math.round((Number(amount) || 0) / 1000) * 1000);
 }
 
-// Lấy danh sách các phòng phụ đang gộp vào phòng chính
 function getMergedSubRooms(mainRoomId) {
     return rooms.filter(r => r.status === 'occupied' && r.mergedInto === mainRoomId);
 }
 
-// Lấy danh sách đầy đủ cụm phòng (gồm phòng chính + các phòng phụ)
 function getRoomCluster(mainRoom) {
     if (!mainRoom) return [];
     const subRooms = getMergedSubRooms(mainRoom.id);
     return [mainRoom, ...subRooms];
 }
 
-// Chuỗi hiển thị số phòng (VD: "101 + 102 + 103")
 function getClusterRoomLabel(mainRoom) {
     const cluster = getRoomCluster(mainRoom);
     return cluster.map(r => r.roomNumber).join(' + ');
 }
+
+// Tạo URL mã VietQR động
+function buildVietQRUrl(amount, addInfo) {
+    if (!bankConfig?.bankId || !bankConfig?.accountNo) return "";
+    const cleanAmount = Math.max(0, Math.round(Number(amount) || 0));
+    const cleanInfo = encodeURIComponent((addInfo || "Thanh toan tien phong").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D"));
+    const cleanAccName = encodeURIComponent(bankConfig.accountName || "");
+    const tpl = bankConfig.template || "compact2";
+    return `https://img.vietqr.io/image/${bankConfig.bankId}-${bankConfig.accountNo}-${tpl}.png?amount=${cleanAmount}&addInfo=${cleanInfo}&accountName=${cleanAccName}`;
+}
+
+// Tạo Deep Link kết nối Telegram 1 chạm cho từng phòng
+function getTelegramOneTapLink(roomId) {
+    const botUser = (teleConfig?.botUsername || "NexaHouse_Bot").replace(/^@/, "");
+    return `https://t.me/${botUser}?start=ROOM_${roomId}`;
+}
+
+// Đồng bộ tự động Chat ID từ lệnh /start ROOM_<id> qua Telegram getUpdates
+window.syncTelegramConnections = async (silent = false) => {
+    if (!teleConfig?.botToken) {
+        if (!silent) alert("Chưa cấu hình Bot Token trong Cài đặt -> Telegram!");
+        return 0;
+    }
+
+    try {
+        const res = await fetch(`https://api.telegram.org/bot${teleConfig.botToken}/getUpdates?limit=100`);
+        const data = await res.json();
+        if (!data.ok || !Array.isArray(data.result)) {
+            if (!silent) alert("Không đọc được dữ liệu từ Telegram Bot. Kiểm tra lại Bot Token!");
+            return 0;
+        }
+
+        const matchedMap = {};
+        let maxUpdateId = 0;
+
+        data.result.forEach(upd => {
+            if (upd.update_id > maxUpdateId) maxUpdateId = upd.update_id;
+            const msg = upd.message;
+            if (!msg || !msg.text || !msg.chat?.id) return;
+
+            const text = msg.text.trim();
+            // Khớp định dạng "/start ROOM_<roomId>"
+            const match = text.match(/^\/start\s+ROOM_([a-zA-Z0-9_-]+)/i);
+            if (match && match[1]) {
+                const rId = match[1];
+                matchedMap[rId] = {
+                    chatId: String(msg.chat.id),
+                    teleName: [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(" ") || msg.from?.username || ""
+                };
+            }
+        });
+
+        let linkedCount = 0;
+        for (const rId of Object.keys(matchedMap)) {
+            const targetRoom = rooms.find(r => r.id === rId);
+            if (targetRoom && targetRoom.tenantTeleChatId !== matchedMap[rId].chatId) {
+                await update(ref(db, `rooms/${rId}`), {
+                    tenantTeleChatId: matchedMap[rId].chatId,
+                    tenantTeleName: matchedMap[rId].teleName
+                });
+                linkedCount++;
+
+                // Gửi tin nhắn xác nhận tự động cho khách
+                await fetch(`https://api.telegram.org/bot${teleConfig.botToken}/sendMessage`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        chat_id: matchedMap[rId].chatId,
+                        text: `✅ *KẾT NỐI THÀNH CÔNG!*\nPhòng *P.${targetRoom.roomNumber}* (${targetRoom.tenantName || 'Cư dân'}) đã liên kết với hệ thống *NEXA HOUSE*.\nBạn sẽ nhận được thông báo hóa đơn tiền điện nước tự động tại đây mỗi tháng.`,
+                        parse_mode: "Markdown"
+                    })
+                });
+            }
+        }
+
+        if (!silent) {
+            if (linkedCount > 0) {
+                alert(`🎉 Đã tự động liên kết thành công ${linkedCount} phòng mới với Telegram!`);
+            } else {
+                alert("Đã kiểm tra xong. Không có yêu cầu kết nối Telegram mới nào (hoặc các phòng đã được liên kết trước đó).");
+            }
+        }
+        return linkedCount;
+    } catch (err) {
+        if (!silent) alert("Lỗi đồng bộ Telegram: " + err.message);
+        return 0;
+    }
+};
 
 // Hàm gửi thông báo hóa đơn chốt sổ qua @NexaHouse_Bot tới Telegram khách thuê
 async function sendTelegramBillToTenant(mainRoom, billData) {
@@ -84,9 +190,15 @@ async function sendTelegramBillToTenant(mainRoom, billData) {
     lines.push(
         `━━━━━━━━━━━━━━━━━━`,
         `💰 *TỔNG CỘNG: ${totalFormatted}đ*`,
-        `📌 Trạng thái: ${isPaid ? '✅ Đã thanh toán' : '⏳ Chưa thanh toán (Hạn 01 - 05 đầu tháng)'}`,
-        `👉 Xem chi tiết & tải phiếu thu: ${portalLink}`
+        `📌 Trạng thái: ${isPaid ? '✅ Đã thanh toán' : '⏳ Chưa thanh toán (Hạn 01 - 05 đầu tháng)'}`
     );
+
+    if (!isPaid && bankConfig?.bankId && bankConfig?.accountNo) {
+        lines.push(`🏦 Chuyển khoản: *${bankConfig.bankId}* - \`${bankConfig.accountNo}\` (${bankConfig.accountName || ''})`);
+        lines.push(`📝 Nội dung: \`P${billData.roomNumber.replace(/\s+/g, '')} T${billData.month}\``);
+    }
+
+    lines.push(`👉 Xem phiếu thu & quét mã VietQR: ${portalLink}`);
 
     try {
         const res = await fetch(`https://api.telegram.org/bot${teleConfig.botToken}/sendMessage`, {
@@ -126,17 +238,25 @@ onValue(ref(db, 'system_settings'), (snapshot) => {
     if (snapshot.exists()) {
         const val = snapshot.val();
         if (val.tele) {
-            teleConfig = val.tele;
+            teleConfig = { botUsername: "NexaHouse_Bot", ...val.tele };
+            const tUser = document.getElementById('cfg-tele-username');
             const tToken = document.getElementById('cfg-tele-token');
             const tChat = document.getElementById('cfg-tele-chatid');
+            if (tUser) tUser.value = teleConfig.botUsername || "NexaHouse_Bot";
             if (tToken) tToken.value = teleConfig.botToken || "";
             if (tChat) tChat.value = teleConfig.chatId || "";
+        }
+        if (val.bank) {
+            bankConfig = { template: "compact2", ...val.bank };
         }
         if (val.template) {
             defaultBillTemplate = val.template;
             const tArea = document.getElementById('cfg-bill-template');
             if (tArea) tArea.value = defaultBillTemplate;
         }
+        renderBankSettingsUI();
+    } else {
+        renderBankSettingsUI();
     }
 });
 
@@ -195,6 +315,61 @@ onValue(ref(db, 'maintenance_requests'), (snapshot) => {
     renderDashboardMaintenanceAlert();
 });
 
+// Đồng bộ dữ liệu ngân hàng vào các ô input của tab #setting-sec-bank trong index.html
+function renderBankSettingsUI() {
+    const oldInjectedBox = document.getElementById('vietqr-bank-config-box');
+    if (oldInjectedBox) oldInjectedBox.remove();
+
+    const bankIdInput = document.getElementById('cfg-bank-id');
+    const bankAccInput = document.getElementById('cfg-bank-account');
+    const bankNameInput = document.getElementById('cfg-bank-name');
+
+    if (bankIdInput) bankIdInput.value = bankConfig.bankId || "";
+    if (bankAccInput) bankAccInput.value = bankConfig.accountNo || "";
+    if (bankNameInput) bankNameInput.value = bankConfig.accountName || "";
+}
+
+window.saveBankSettings = async () => {
+    const rawBank = document.getElementById('cfg-bank-id')?.value.trim() || "";
+    const accountNo = document.getElementById('cfg-bank-account')?.value.trim() || "";
+    const accountName = document.getElementById('cfg-bank-name')?.value.trim().toUpperCase() || "";
+
+    if (!rawBank || !accountNo) {
+        return alert("Vui lòng chọn Ngân hàng và nhập Số tài khoản!");
+    }
+
+    const bankAliasMap = {
+        "mbbank": "MB",
+        "vietcombank": "VCB",
+        "techcombank": "TCB",
+        "vietinbank": "ICB",
+        "agribank": "VBA",
+        "sacombank": "STB",
+        "vpbank": "VPB",
+        "tpbank": "TPB",
+        "hdbank": "HDB"
+    };
+    const normalizedKey = rawBank.toLowerCase().replace(/\s+/g, '');
+    const bankId = bankAliasMap[normalizedKey] || rawBank.toUpperCase();
+
+    try {
+        await update(ref(db, 'system_settings/bank'), {
+            bankId,
+            accountNo,
+            accountName,
+            template: "compact2"
+        });
+        bankConfig = { bankId, accountNo, accountName, template: "compact2" };
+
+        const bankIdInput = document.getElementById('cfg-bank-id');
+        if (bankIdInput) bankIdInput.value = bankId;
+
+        alert(`✅ Đã lưu tài khoản ${bankId} - ${accountNo}! Mã VietQR động sẽ tự động hiện trên phiếu thu.`);
+    } catch (e) {
+        alert("Lỗi lưu cấu hình VietQR: " + e.message);
+    }
+};
+
 // --- 2. QUẢN LÝ TABS & SUB-TABS ---
 window.switchTab = (tab) => {
     const views = ['dashboard', 'rooms', 'tenants', 'finance', 'settings'];
@@ -212,14 +387,18 @@ window.switchTab = (tab) => {
         renderConfigSettings();
         renderRoomsManagementList();
         renderTransactionsList();
+        renderBankSettingsUI();
     }
-    if (tab === 'finance') renderFinance();
+    if (tab === 'finance') {
+        syncTelegramConnections(true); // Tự động đồng bộ kết nối Telegram ngầm khi mở tab tính tiền
+        renderFinance();
+    }
     if (tab === 'tenants') filterBills();
     if (tab === 'rooms') renderRooms();
 };
 
 window.switchSettingSubTab = (sub) => {
-    const subs = ['maintenance', 'services', 'rooms_mgr', 'ledger', 'telegram', 'template'];
+    const subs = ['maintenance', 'services', 'rooms_mgr', 'ledger', 'bank', 'telegram', 'template'];
     subs.forEach(s => {
         const el = document.getElementById(`setting-sec-${s}`);
         const btn = document.getElementById(`subtab-${s}`);
@@ -234,6 +413,7 @@ window.switchSettingSubTab = (sub) => {
     });
     if (sub === 'ledger') renderTransactionsList();
     if (sub === 'maintenance') renderAdminMaintenanceList();
+    if (sub === 'bank') renderBankSettingsUI();
 };
 
 // --- 3. DASHBOARD METRICS ---
@@ -509,7 +689,9 @@ function renderRooms() {
     }).join('');
 }
 
-// --- 5. TÍNH TIỀN & CHỐT SỔ HỖ TRỢ GỘP NHIỀU PHÒNG (TAB 3) ---
+// --- 5. TÍNH TIỀN & CHỐT SỔ (CHỐT LẺ + CHỐT HÀNG LOẠT DẠNG BẢNG) ---
+let currentFinanceMode = 'single'; // 'single' | 'batch'
+
 function renderFinance() {
     const container = document.getElementById('view-finance'); 
     if (!container) return;
@@ -520,43 +702,496 @@ function renderFinance() {
 
     container.innerHTML = `
         <div class="space-y-4 animate-in fade-in duration-300">
-            <div class="px-1">
-                <h2 class="font-extrabold text-slate-800 text-base">Tính tiền & Chốt sổ</h2>
-                <p class="text-[10px] text-slate-400 font-semibold uppercase">Hỗ trợ chốt gộp nhiều phòng trên 1 hóa đơn & gửi tự động Telegram</p>
+            <div class="flex items-center justify-between px-1">
+                <div>
+                    <h2 class="font-extrabold text-slate-800 text-base">Tính tiền & Chốt sổ</h2>
+                    <p class="text-[10px] text-slate-400 font-semibold uppercase">Hỗ trợ chốt lẻ & ghi điện nước hàng loạt</p>
+                </div>
+                <button onclick="syncTelegramConnections(false)" class="bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 px-2.5 py-1.5 rounded-xl font-bold text-[10px] flex items-center gap-1">
+                    <i class="fa-brands fa-telegram text-sky-500"></i> Đồng bộ Tele
+                </button>
             </div>
 
-            <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-200/80 space-y-4">
+            <div class="bg-white p-4 rounded-3xl shadow-sm border border-slate-200/80 space-y-4">
                 <div class="grid grid-cols-2 gap-3">
                     <div class="space-y-1">
                         <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Tháng chốt sổ</label>
-                        <select id="financeMonth" onchange="if(document.getElementById('selectRoomFinance').value) renderSpecificRoomFinance(document.getElementById('selectRoomFinance').value)" class="w-full p-3 bg-slate-50 rounded-2xl border border-slate-200/80 font-bold text-slate-700 outline-none">
+                        <select id="financeMonth" onchange="onFinancePeriodChange()" class="w-full p-2.5 bg-slate-50 rounded-2xl border border-slate-200/80 font-bold text-slate-700 text-xs outline-none">
                             ${[...Array(12).keys()].map(i => `<option value="${i+1}" ${i+1 === currentMonth ? 'selected' : ''}>Tháng ${i+1}</option>`).join('')}
                         </select>
                     </div>
                     <div class="space-y-1">
                         <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Năm</label>
-                        <input type="number" id="financeYear" value="${currentYear}" class="w-full p-3 bg-slate-50 rounded-2xl border border-slate-200/80 font-bold text-slate-700 outline-none">
+                        <input type="number" id="financeYear" value="${currentYear}" onchange="onFinancePeriodChange()" class="w-full p-2.5 bg-slate-50 rounded-2xl border border-slate-200/80 font-bold text-slate-700 text-xs outline-none">
                     </div>
                 </div>
 
-                <div class="space-y-1">
-                    <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Chọn phòng / Cụm phòng cần tính tiền</label>
-                    <select id="selectRoomFinance" class="w-full p-3.5 bg-indigo-50/70 border border-indigo-100 rounded-2xl font-bold text-indigo-600 outline-none" onchange="renderSpecificRoomFinance(this.value)">
-                        <option value="">-- Click để chọn phòng --</option>
-                        ${activeMainRooms.map(r => {
-                            const clusterLabel = getClusterRoomLabel(r);
-                            const isMerged = clusterLabel.includes('+');
-                            const hasTele = r.tenantTeleChatId ? ' ✈️' : '';
-                            return `<option value="${r.id}">Phòng ${clusterLabel} ${isMerged ? '[Gộp]' : ''} - ${r.tenantName}${hasTele}</option>`;
-                        }).join('')}
-                    </select>
+                <!-- Chuyển chế độ Chốt lẻ / Chốt hàng loạt -->
+                <div class="flex bg-slate-100 p-1 rounded-2xl gap-1 text-[11px] font-bold">
+                    <button type="button" id="btn-fin-mode-single" onclick="switchFinanceMode('single')" class="flex-1 py-2 rounded-xl transition-all ${currentFinanceMode === 'single' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}">
+                        <i class="fa-solid fa-door-closed mr-1"></i> Chốt lẻ từng phòng
+                    </button>
+                    <button type="button" id="btn-fin-mode-batch" onclick="switchFinanceMode('batch')" class="flex-1 py-2 rounded-xl transition-all ${currentFinanceMode === 'batch' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}">
+                        <i class="fa-solid fa-table-list mr-1"></i> Ghi hàng loạt (${activeMainRooms.length})
+                    </button>
                 </div>
-                
-                <div id="roomFinanceDetail" class="min-h-[5px]"></div>
+
+                <!-- KHUNG 1: CHỐT LẺ TỪNG PHÒNG -->
+                <div id="fin-single-wrapper" class="${currentFinanceMode === 'single' ? '' : 'hidden'} space-y-3">
+                    <div class="space-y-1">
+                        <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Chọn phòng / Cụm phòng cần tính tiền</label>
+                        <select id="selectRoomFinance" class="w-full p-3 bg-indigo-50/70 border border-indigo-100 rounded-2xl font-bold text-indigo-600 text-xs outline-none" onchange="renderSpecificRoomFinance(this.value)">
+                            <option value="">-- Click để chọn phòng --</option>
+                            ${activeMainRooms.map(r => {
+                                const clusterLabel = getClusterRoomLabel(r);
+                                const isMerged = clusterLabel.includes('+');
+                                const hasTele = r.tenantTeleChatId ? ' ✈️' : '';
+                                return `<option value="${r.id}">Phòng ${clusterLabel} ${isMerged ? '[Gộp]' : ''} - ${r.tenantName}${hasTele}</option>`;
+                            }).join('')}
+                        </select>
+                    </div>
+                    <div id="roomFinanceDetail" class="min-h-[5px]"></div>
+                </div>
+
+                <!-- KHUNG 2: BẢNG GHI ĐIỆN NƯỚC & CHỐT SỔ HÀNG LOẠT -->
+                <div id="fin-batch-wrapper" class="${currentFinanceMode === 'batch' ? '' : 'hidden'}"></div>
             </div>
         </div>
     `;
+
+    if (currentFinanceMode === 'batch') {
+        renderBatchFinanceTable();
+    }
 }
+
+window.switchFinanceMode = (mode) => {
+    currentFinanceMode = mode;
+    const btnSingle = document.getElementById('btn-fin-mode-single');
+    const btnBatch = document.getElementById('btn-fin-mode-batch');
+    const wrapSingle = document.getElementById('fin-single-wrapper');
+    const wrapBatch = document.getElementById('fin-batch-wrapper');
+
+    if (btnSingle) btnSingle.className = `flex-1 py-2 rounded-xl transition-all ${mode === 'single' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}`;
+    if (btnBatch) btnBatch.className = `flex-1 py-2 rounded-xl transition-all ${mode === 'batch' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}`;
+    if (wrapSingle) wrapSingle.classList.toggle('hidden', mode !== 'single');
+    if (wrapBatch) wrapBatch.classList.toggle('hidden', mode !== 'batch');
+
+    if (mode === 'batch') {
+        renderBatchFinanceTable();
+    }
+};
+
+window.onFinancePeriodChange = () => {
+    if (currentFinanceMode === 'batch') {
+        renderBatchFinanceTable();
+    } else {
+        const selId = document.getElementById('selectRoomFinance')?.value;
+        if (selId) renderSpecificRoomFinance(selId);
+    }
+};
+
+// Render Bảng ghi điện nước & chốt sổ hàng loạt
+window.renderBatchFinanceTable = () => {
+    const wrapBatch = document.getElementById('fin-batch-wrapper');
+    if (!wrapBatch) return;
+
+    const activeMainRooms = rooms.filter(r => r.status === 'occupied' && !r.mergedInto);
+    if (activeMainRooms.length === 0) {
+        wrapBatch.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Chưa có phòng nào đang cho thuê để chốt sổ.</p>`;
+        return;
+    }
+
+    const month = parseInt(document.getElementById('financeMonth')?.value) || (new Date().getMonth() + 1);
+    const year = parseInt(document.getElementById('financeYear')?.value) || new Date().getFullYear();
+    const otherServices = Object.keys(config).filter(k => !isElectricOrWaterService(k));
+
+    let defaultServicesTotal = 0;
+    otherServices.forEach(k => { defaultServicesTotal += Number(config[k] || 0); });
+
+    const rowsHTML = activeMainRooms.map(r => {
+        const cluster = getRoomCluster(r);
+        const clusterLabel = getClusterRoomLabel(r);
+        const alreadyBilled = allBills.some(b => b.roomId === r.id && Number(b.month) === month && Number(b.year) === year);
+
+        let baseRoomTotal = 0;
+        let totalMembers = 0;
+        cluster.forEach(rm => {
+            baseRoomTotal += Number(rm.basePrice || 0);
+            totalMembers += (Array.isArray(rm.members) && rm.members.length > 0) ? rm.members.length : 1;
+        });
+
+        const waterMode = r.waterCalcType || 'm3';
+        const rateW = Number(r.waterRate || config.water || 15000);
+        const lastW = Number(r.lastWater || 0);
+
+        let defaultWaterCost = 0;
+        let waterInputHTML = "";
+        if (waterMode === 'person') {
+            defaultWaterCost = totalMembers * rateW;
+            waterInputHTML = `
+                <div class="text-[10px] text-slate-500 font-semibold">${totalMembers} người × ${rateW.toLocaleString()}đ</div>
+                <input type="number" id="batch-w-fixed-${r.id}" value="${defaultWaterCost}" oninput="recalcBatchRow('${r.id}')"
+                    class="w-full mt-1 p-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-blue-600 outline-none">
+            `;
+        } else if (waterMode === 'room') {
+            defaultWaterCost = cluster.length * rateW;
+            waterInputHTML = `
+                <div class="text-[10px] text-slate-500 font-semibold">Khoán ${cluster.length} phòng</div>
+                <input type="number" id="batch-w-fixed-${r.id}" value="${defaultWaterCost}" oninput="recalcBatchRow('${r.id}')"
+                    class="w-full mt-1 p-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-blue-600 outline-none">
+            `;
+        } else {
+            waterInputHTML = `
+                <div class="flex justify-between text-[9px] text-slate-400 font-bold">
+                    <span>Nước cũ: ${lastW}</span>
+                    <span id="batch-w-diff-${r.id}" class="text-blue-600">0 m³</span>
+                </div>
+                <input type="number" id="batch-w-new-${r.id}" data-old="${lastW}" data-rate="${rateW}" oninput="recalcBatchRow('${r.id}')"
+                    placeholder="Số nước mới" class="w-full mt-1 p-1.5 bg-white border border-slate-200 rounded-lg text-xs font-black text-blue-600 outline-none">
+            `;
+        }
+
+        const electricInputsHTML = cluster.map(rm => {
+            const lastE = Number(rm.lastElectric || 0);
+            const rateE = Number(rm.electricRate || config.electric || 3500);
+            return `
+                <div class="bg-white p-2 rounded-xl border border-slate-200/80">
+                    <div class="flex justify-between text-[9px] text-slate-500 font-bold">
+                        <span>Điện P.${rm.roomNumber} (Cũ: ${lastE})</span>
+                        <span id="batch-e-diff-${rm.id}" class="text-amber-600">0 kWh</span>
+                    </div>
+                    <input type="number" id="batch-e-new-${rm.id}" data-main-id="${r.id}" data-room-id="${rm.id}" data-room-num="${rm.roomNumber}" data-old="${lastE}" data-rate="${rateE}"
+                        oninput="recalcBatchRow('${r.id}')" placeholder="Nhập số điện mới..."
+                        class="batch-elec-input-${r.id} w-full mt-1 p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-black text-indigo-600 outline-none">
+                </div>
+            `;
+        }).join('');
+
+        return `
+            <div id="batch-card-${r.id}" data-room-id="${r.id}" data-base-price="${baseRoomTotal}" data-water-mode="${waterMode}"
+                class="batch-room-card p-3.5 rounded-2xl border ${alreadyBilled ? 'bg-emerald-50/30 border-emerald-200' : 'bg-slate-50 border-slate-200/90'} space-y-2.5 transition-all">
+                
+                <div class="flex items-center justify-between gap-2">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" id="batch-check-${r.id}" ${alreadyBilled ? '' : 'checked'} onchange="recalcBatchGrandTotal()"
+                            class="batch-select-cb w-4 h-4 text-indigo-600 rounded border-slate-300" value="${r.id}">
+                        <div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-xs font-black text-slate-800">P.${clusterLabel}</span>
+                                <span class="text-[11px] font-bold text-slate-600">- ${r.tenantName || 'Khách thuê'}</span>
+                                ${r.tenantTeleChatId ? `<i class="fa-brands fa-telegram text-sky-500 text-xs" title="Sẽ gửi Telegram"></i>` : ''}
+                            </div>
+                            <span class="text-[9px] text-slate-400 font-semibold">Tiền phòng: ${baseRoomTotal.toLocaleString()}đ • Dịch vụ: <span id="batch-srv-disp-${r.id}">${defaultServicesTotal.toLocaleString()}</span>đ</span>
+                        </div>
+                    </label>
+                    <div class="text-right">
+                        ${alreadyBilled ? `<span class="text-[8px] font-black uppercase bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded block mb-0.5">Đã chốt T${month}</span>` : ''}
+                        <span id="batch-row-total-${r.id}" class="text-sm font-black text-indigo-600">${roundThousand(baseRoomTotal + defaultWaterCost + defaultServicesTotal).toLocaleString()}đ</span>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div class="space-y-1.5">${electricInputsHTML}</div>
+                    <div class="bg-white p-2 rounded-xl border border-slate-200/80 flex flex-col justify-between">
+                        ${waterInputHTML}
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    wrapBatch.innerHTML = `
+        <div class="space-y-3 pt-1">
+            <!-- Tùy chọn dịch vụ áp dụng chung -->
+            <div class="bg-indigo-50/60 p-3 rounded-2xl border border-indigo-100 space-y-2">
+                <div class="flex justify-between items-center">
+                    <span class="text-[10px] font-extrabold uppercase text-indigo-800">Dịch vụ phụ trợ áp dụng cho các phòng:</span>
+                    <button type="button" onclick="toggleAllBatchCheckboxes()" class="text-[10px] font-bold text-indigo-600 underline">Chọn / Bỏ chọn tất cả</button>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    ${otherServices.length > 0 ? otherServices.map(k => `
+                        <label class="inline-flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-xl border border-indigo-100 text-[10px] font-bold text-slate-700 cursor-pointer">
+                            <input type="checkbox" checked onchange="recalcAllBatchRows()" class="batch-srv-cb w-3.5 h-3.5 text-indigo-600 rounded" data-key="${k}" data-val="${config[k]}">
+                            <span class="uppercase">${k.replace(/_/g, ' ')} (${Number(config[k]).toLocaleString()}đ)</span>
+                        </label>
+                    `).join('') : '<span class="text-[10px] text-slate-400 italic">Không có dịch vụ phụ trợ</span>'}
+                </div>
+            </div>
+
+            <div class="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
+                ${rowsHTML}
+            </div>
+
+            <div class="p-3.5 bg-slate-900 text-white rounded-2xl flex justify-between items-center shadow-md">
+                <div>
+                    <span class="text-[10px] font-bold text-slate-400 uppercase block">Tổng dự thu các phòng đã chọn</span>
+                    <span id="batch-selected-count" class="text-[11px] font-semibold text-emerald-400">0 phòng được chọn</span>
+                </div>
+                <span id="batch-grand-total" class="text-lg font-black text-amber-400">0đ</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+                <button type="button" onclick="submitBatchBills(false)" class="py-3.5 bg-amber-500 hover:bg-amber-600 text-white rounded-2xl font-black text-xs uppercase shadow-md active:scale-95 transition-all">
+                    <i class="fa-solid fa-paper-plane mr-1"></i> Chốt Ghi Nợ & Gửi Tele
+                </button>
+                <button type="button" onclick="submitBatchBills(true)" class="py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-black text-xs uppercase shadow-md active:scale-95 transition-all">
+                    <i class="fa-solid fa-check-double mr-1"></i> Chốt Đã Thu Tất Cả
+                </button>
+            </div>
+        </div>
+    `;
+
+    recalcAllBatchRows();
+};
+
+window.toggleAllBatchCheckboxes = () => {
+    const cbs = document.querySelectorAll('.batch-select-cb');
+    const anyUnchecked = Array.from(cbs).some(cb => !cb.checked);
+    cbs.forEach(cb => { cb.checked = anyUnchecked; });
+    recalcBatchGrandTotal();
+};
+
+window.recalcBatchRow = (mainRoomId) => {
+    const card = document.getElementById(`batch-card-${mainRoomId}`);
+    if (!card) return;
+
+    const basePrice = Number(card.getAttribute('data-base-price')) || 0;
+    const waterMode = card.getAttribute('data-water-mode') || 'm3';
+
+    let eCost = 0;
+    document.querySelectorAll(`.batch-elec-input-${mainRoomId}`).forEach(inp => {
+        const subId = inp.getAttribute('data-room-id');
+        const oldE = Number(inp.getAttribute('data-old')) || 0;
+        const rateE = Number(inp.getAttribute('data-rate')) || 3500;
+        const newE = inp.value !== "" ? Number(inp.value) : oldE;
+        const diff = Math.max(0, newE - oldE);
+        eCost += diff * rateE;
+
+        const diffEl = document.getElementById(`batch-e-diff-${subId}`);
+        if (diffEl) {
+            diffEl.innerText = `${diff} kWh`;
+            diffEl.className = (inp.value !== "" && Number(inp.value) < oldE) ? "text-rose-600 font-black" : "text-amber-600";
+        }
+    });
+
+    let wCost = 0;
+    if (waterMode === 'person' || waterMode === 'room') {
+        wCost = Number(document.getElementById(`batch-w-fixed-${mainRoomId}`)?.value) || 0;
+    } else {
+        const wInp = document.getElementById(`batch-w-new-${mainRoomId}`);
+        const oldW = Number(wInp?.getAttribute('data-old')) || 0;
+        const rateW = Number(wInp?.getAttribute('data-rate')) || 15000;
+        const newW = (wInp && wInp.value !== "") ? Number(wInp.value) : oldW;
+        const diffW = Math.max(0, newW - oldW);
+        wCost = diffW * rateW;
+
+        const wDiffEl = document.getElementById(`batch-w-diff-${mainRoomId}`);
+        if (wDiffEl) wDiffEl.innerText = `${diffW} m³`;
+    }
+
+    let srvTotal = 0;
+    document.querySelectorAll('.batch-srv-cb:checked').forEach(cb => {
+        srvTotal += Number(cb.getAttribute('data-val')) || 0;
+    });
+
+    const srvDisp = document.getElementById(`batch-srv-disp-${mainRoomId}`);
+    if (srvDisp) srvDisp.innerText = srvTotal.toLocaleString();
+
+    const rowTotal = roundThousand(basePrice + eCost + wCost + srvTotal);
+    const totalEl = document.getElementById(`batch-row-total-${mainRoomId}`);
+    if (totalEl) totalEl.innerText = `${rowTotal.toLocaleString()}đ`;
+
+    recalcBatchGrandTotal();
+};
+
+window.recalcAllBatchRows = () => {
+    document.querySelectorAll('.batch-room-card').forEach(card => {
+        const rId = card.getAttribute('data-room-id');
+        if (rId) recalcBatchRow(rId);
+    });
+};
+
+window.recalcBatchGrandTotal = () => {
+    let grand = 0;
+    let count = 0;
+    document.querySelectorAll('.batch-select-cb:checked').forEach(cb => {
+        const rId = cb.value;
+        const txt = document.getElementById(`batch-row-total-${rId}`)?.innerText || "0";
+        const val = Number(txt.replace(/[^\d]/g, '')) || 0;
+        grand += val;
+        count++;
+    });
+
+    const cntEl = document.getElementById('batch-selected-count');
+    const grandEl = document.getElementById('batch-grand-total');
+    if (cntEl) cntEl.innerText = `${count} hộ/phòng được chọn`;
+    if (grandEl) grandEl.innerText = `${grand.toLocaleString()}đ`;
+};
+
+window.submitBatchBills = async (isPaid) => {
+    const selectedCbs = Array.from(document.querySelectorAll('.batch-select-cb:checked'));
+    if (selectedCbs.length === 0) {
+        return alert("Vui lòng tích chọn ít nhất 1 phòng để chốt sổ!");
+    }
+
+    const month = parseInt(document.getElementById('financeMonth').value);
+    const year = parseInt(document.getElementById('financeYear').value);
+
+    const servicesDetail = [];
+    let totalServices = 0;
+    document.querySelectorAll('.batch-srv-cb:checked').forEach(cb => {
+        const key = cb.getAttribute('data-key');
+        const val = Number(cb.getAttribute('data-val')) || 0;
+        servicesDetail.push({ name: key, price: val });
+        totalServices += val;
+    });
+
+    // Kiểm tra hợp lệ toàn bộ trước khi ghi
+    const preparedList = [];
+    for (const cb of selectedCbs) {
+        const mainRoomId = cb.value;
+        const r = rooms.find(rm => rm.id === mainRoomId);
+        if (!r) continue;
+
+        const cluster = getRoomCluster(r);
+        const clusterLabel = getClusterRoomLabel(r);
+
+        const electricMeters = [];
+        let totalEUsage = 0;
+        let totalECost = 0;
+
+        const eInputs = document.querySelectorAll(`.batch-elec-input-${mainRoomId}`);
+        for (const inp of eInputs) {
+            const subId = inp.getAttribute('data-room-id');
+            const subNum = inp.getAttribute('data-room-num');
+            const oldVal = Number(inp.getAttribute('data-old')) || 0;
+            const rateVal = Number(inp.getAttribute('data-rate')) || 3500;
+            if (inp.value === "") {
+                return alert(`Phòng ${subNum} chưa nhập chỉ số Điện mới!`);
+            }
+            const newVal = Number(inp.value);
+            if (newVal < oldVal) {
+                return alert(`Chỉ số điện mới của Phòng ${subNum} (${newVal}) nhỏ hơn số cũ (${oldVal})!`);
+            }
+            const usage = newVal - oldVal;
+            const cost = usage * rateVal;
+            totalEUsage += usage;
+            totalECost += cost;
+            electricMeters.push({ roomId: subId, roomNumber: subNum, old: oldVal, new: newVal, usage, rate: rateVal, cost });
+        }
+
+        const waterMode = r.waterCalcType || 'm3';
+        const lastW = Number(r.lastWater || 0);
+        let rateW = Number(r.waterRate || config.water || 15000);
+        let diffW = 0;
+        let waterCost = 0;
+        let finalCurW = lastW;
+
+        let totalMembers = 0;
+        let baseRoomTotal = 0;
+        cluster.forEach(rm => {
+            baseRoomTotal += Number(rm.basePrice || 0);
+            totalMembers += (Array.isArray(rm.members) && rm.members.length > 0) ? rm.members.length : 1;
+        });
+
+        if (waterMode === 'person' || waterMode === 'room') {
+            waterCost = Number(document.getElementById(`batch-w-fixed-${mainRoomId}`)?.value) || 0;
+        } else {
+            const wInp = document.getElementById(`batch-w-new-${mainRoomId}`);
+            if (!wInp || wInp.value === "") {
+                return alert(`Phòng ${clusterLabel} chưa nhập chỉ số Nước mới!`);
+            }
+            finalCurW = Number(wInp.value);
+            if (finalCurW < lastW) {
+                return alert(`Chỉ số nước mới của Phòng ${clusterLabel} (${finalCurW}) nhỏ hơn số cũ (${lastW})!`);
+            }
+            diffW = finalCurW - lastW;
+            waterCost = diffW * rateW;
+        }
+
+        const totalAmount = roundThousand(baseRoomTotal + totalECost + waterCost + totalServices);
+        const primaryMeter = electricMeters[0] || { old: 0, new: 0, usage: 0, rate: 3500, cost: 0 };
+
+        preparedList.push({
+            mainRoom: r,
+            electricMeters,
+            waterMode,
+            finalCurW,
+            billData: {
+                roomId: mainRoomId,
+                roomNumber: clusterLabel,
+                mergedRoomIds: cluster.map(rm => rm.id),
+                roomBreakdown: cluster.map(rm => ({ roomNumber: rm.roomNumber, basePrice: Number(rm.basePrice || 0) })),
+                tenantName: r.tenantName || 'Khách thuê',
+                tenantPhone: r.tenantPhone || '',
+                month,
+                year,
+                basePrice: baseRoomTotal,
+                roomAmount: baseRoomTotal,
+                electric: {
+                    old: primaryMeter.old,
+                    new: primaryMeter.new,
+                    usage: totalEUsage,
+                    rate: primaryMeter.rate,
+                    cost: totalECost,
+                    meters: electricMeters
+                },
+                water: {
+                    type: waterMode,
+                    old: lastW,
+                    new: finalCurW,
+                    usage: diffW,
+                    rate: rateW,
+                    cost: waterCost,
+                    note: waterMode === 'person' ? `${totalMembers} người` : (waterMode === 'room' ? `Khoán ${cluster.length} phòng` : `${diffW} m³`)
+                },
+                services: servicesDetail,
+                servicesAmount: totalServices,
+                discount: 0,
+                prepaidMonths: 1,
+                totalAmount,
+                status: isPaid ? 'paid' : 'unpaid',
+                timestamp: Date.now()
+            }
+        });
+    }
+
+    if (!confirm(`Xác nhận chốt sổ đồng loạt cho ${preparedList.length} hộ/phòng (Tháng ${month}/${year})?`)) return;
+
+    let teleSentCount = 0;
+    try {
+        for (const item of preparedList) {
+            await push(ref(db, `bills/${year}/${month}`), item.billData);
+
+            const startDate = item.mainRoom.checkInDate ? new Date(item.mainRoom.checkInDate) : new Date(year, month - 1, 1);
+            let nextPayDate = new Date(year, month - 1, startDate.getDate());
+            nextPayDate.setMonth(nextPayDate.getMonth() + 1);
+            const nextPayStr = nextPayDate.toISOString().split('T')[0];
+
+            for (const meter of item.electricMeters) {
+                const isMain = (meter.roomId === item.mainRoom.id);
+                const updates = {
+                    lastElectric: meter.new,
+                    nextPaymentDate: nextPayStr,
+                    debtAmount: isMain ? (isPaid ? 0 : item.billData.totalAmount) : 0,
+                    debtMonth: isMain ? (isPaid ? null : month) : null
+                };
+                if (isMain && item.waterMode === 'm3') {
+                    updates.lastWater = item.finalCurW;
+                }
+                await update(ref(db, `rooms/${meter.roomId}`), updates);
+            }
+
+            const sent = await sendTelegramBillToTenant(item.mainRoom, item.billData);
+            if (sent) teleSentCount++;
+        }
+
+        alert(`🎉 Đã chốt sổ thành công ${preparedList.length} phòng!\n✈️ Đã tự động gửi thông báo Telegram tới ${teleSentCount} khách thuê đã liên kết.`);
+        renderFinance();
+    } catch (e) {
+        alert("Lỗi khi chốt hàng loạt: " + e.message);
+    }
+};
 
 window.renderSpecificRoomFinance = (id) => {
     const detailContainer = document.getElementById('roomFinanceDetail');
@@ -594,7 +1229,7 @@ window.renderSpecificRoomFinance = (id) => {
     const waterCalcType = r.waterCalcType || 'm3';
     const otherServices = Object.keys(config).filter(k => !isElectricOrWaterService(k));
 
-    const electricCardsHTML = cluster.map((rm, idx) => {
+    const electricCardsHTML = cluster.map((rm) => {
         const lastE = Number(rm.lastElectric || 0);
         const rateElectric = Number(rm.electricRate || config.electric || config.gia_dien || config.dien || 3500);
         return `
@@ -995,7 +1630,6 @@ window.finalizeBill = async (roomId, isPaid) => {
             await update(ref(db, `rooms/${meter.roomId}`), updates);
         }
 
-        // Gửi tự động hóa đơn tới Telegram của khách thuê (nếu đã nhập Chat ID)
         const sentTele = await sendTelegramBillToTenant(r, billData);
         const teleNotice = sentTele
             ? "\n✈️ Đã tự động gửi thông báo hóa đơn qua @NexaHouse_Bot tới Telegram của khách!"
@@ -1011,7 +1645,7 @@ window.finalizeBill = async (roomId, isPaid) => {
     }
 };
 
-// --- 6. QUẢN LÝ HÓA ĐƠN & XUẤT ẢNH PHIẾU THU (TAB 4) ---
+// --- 6. QUẢN LÝ HÓA ĐƠN & PHIẾU THU ẢNH TÍCH HỢP MÃ VIETQR ĐỘNG (TAB 4) ---
 window.setQuickFilter = (type) => {
     const now = new Date();
     const btnThisMonth = document.getElementById('btn-flt-thisMonth');
@@ -1110,7 +1744,7 @@ window.filterBills = () => {
 
             <div class="flex items-center gap-1.5 pt-1 border-t border-slate-100 text-xs font-bold">
                 <button onclick="viewBillDetailModal('${b.year}', '${b.month}', '${b.id}')" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl flex items-center justify-center gap-1 transition-all">
-                    <i class="fa-solid fa-image text-indigo-500"></i> Phiếu thu ảnh
+                    <i class="fa-solid fa-qrcode text-indigo-500"></i> Phiếu thu QR
                 </button>
                 
                 ${!isPaid ? `
@@ -1150,6 +1784,9 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
     const roundedTotal = roundThousand(bill.totalAmount);
     const targetRoom = rooms.find(rm => rm.id === bill.roomId);
 
+    const transferContent = `P${bill.roomNumber.replace(/\s+/g, '')} T${bill.month}`;
+    const vietQrUrl = (!isPaid && roundedTotal > 0) ? buildVietQRUrl(roundedTotal, transferContent) : "";
+
     let waterDetailSub = `Số cũ: ${w.old} → Số mới: ${w.new} (${Number(w.rate || 0).toLocaleString()}đ/m³)`;
     let waterTitle = `Tiền nước (${w.usage} m³)`;
     if (w.type === 'person') {
@@ -1170,8 +1807,8 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
         : `<p class="text-[9px] text-slate-400 font-medium">${e.old} → ${e.new} (${Number(e.rate || 0).toLocaleString()}đ/kWh)</p>`;
 
     content.innerHTML = `
-        <div class="space-y-3 text-slate-800">
-            <div id="billReceiptCard" class="bg-white p-5 rounded-2xl border-2 border-slate-200 space-y-4">
+        <div class="space-y-3 text-slate-800 max-h-[88vh] overflow-y-auto pr-0.5">
+            <div id="billReceiptCard" class="bg-white p-5 rounded-2xl border-2 border-slate-200 space-y-3.5">
                 <div class="flex items-center justify-between border-b border-slate-200 pb-3">
                     <div class="flex items-center gap-2">
                         <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-black text-xs">NH</div>
@@ -1192,13 +1829,13 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
                     <p class="text-[11px] font-bold text-slate-500">Kỳ thanh toán: Tháng ${bill.month}/${bill.year}</p>
                 </div>
 
-                <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/70 text-xs space-y-1.5">
+                <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/70 text-xs space-y-1">
                     <div class="flex justify-between"><span class="text-slate-500">Phòng thuê:</span><span class="font-black text-slate-900">Phòng ${bill.roomNumber}</span></div>
                     <div class="flex justify-between"><span class="text-slate-500">Khách thuê:</span><span class="font-bold text-slate-800">${bill.tenantName}</span></div>
                     <div class="flex justify-between"><span class="text-slate-500">Ngày lập phiếu:</span><span class="font-semibold text-slate-700">${new Date(bill.timestamp).toLocaleDateString('vi-VN')}</span></div>
                 </div>
 
-                <div class="space-y-2.5 text-xs">
+                <div class="space-y-2 text-xs">
                     <div class="flex justify-between font-extrabold border-b border-slate-200 pb-1 text-slate-500 text-[10px] uppercase">
                         <span>Chi tiết khoản thu</span>
                         <span>Thành tiền</span>
@@ -1242,13 +1879,26 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
                         </div>
                     ` : ''}
 
-                    <div class="flex justify-between items-center pt-3 border-t-2 border-dashed border-slate-300 text-sm font-black text-indigo-700">
+                    <div class="flex justify-between items-center pt-2.5 border-t-2 border-dashed border-slate-300 text-sm font-black text-indigo-700">
                         <span>TỔNG CỘNG:</span>
                         <span class="text-base">${roundedTotal.toLocaleString()}đ</span>
                     </div>
                 </div>
 
-                <div class="pt-2 border-t border-slate-100 text-center">
+                ${vietQrUrl ? `
+                    <div class="bg-indigo-50/50 border border-indigo-100 rounded-xl p-2.5 flex items-center gap-3">
+                        <img src="${vietQrUrl}" crossorigin="anonymous" alt="VietQR" class="w-24 h-24 rounded-lg bg-white p-1 border border-slate-200 object-contain shrink-0">
+                        <div class="text-[10px] space-y-1 leading-tight">
+                            <span class="font-black text-indigo-700 uppercase block">Quét mã VietQR để thanh toán</span>
+                            <p class="text-slate-600">Ngân hàng: <strong class="text-slate-900">${bankConfig.bankId}</strong></p>
+                            <p class="text-slate-600">STK: <strong class="text-slate-900">${bankConfig.accountNo}</strong></p>
+                            ${bankConfig.accountName ? `<p class="text-slate-600">Chủ TK: <strong class="text-slate-900">${bankConfig.accountName}</strong></p>` : ''}
+                            <p class="text-slate-600">Nội dung: <strong class="text-rose-600">${transferContent}</strong></p>
+                        </div>
+                    </div>
+                ` : ''}
+
+                <div class="pt-1.5 border-t border-slate-100 text-center">
                     <p class="text-[9px] text-slate-400 font-semibold">Vui lòng thanh toán trước ngày 05 hàng tháng. Xin cảm ơn!</p>
                 </div>
             </div>
@@ -1275,7 +1925,7 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
     `;
 
     if (autoExport) {
-        setTimeout(() => exportBillImage(bill.roomNumber, bill.month, 'copy'), 250);
+        setTimeout(() => exportBillImage(bill.roomNumber, bill.month, 'copy'), 400);
     }
 };
 
@@ -1334,7 +1984,7 @@ window.exportBillImage = async (roomNumber, month, action = 'copy') => {
             try {
                 const item = new ClipboardItem({ 'image/png': blob });
                 await navigator.clipboard.write([item]);
-                alert("✅ Đã sao chép hình ảnh Phiếu Thu!\nBạn chỉ cần mở Zalo và bấm Dán (Paste / Ctrl+V) để gửi ngay cho khách.");
+                alert("✅ Đã sao chép hình ảnh Phiếu Thu (kèm mã VietQR)!\nBạn chỉ cần mở Zalo và bấm Dán (Paste / Ctrl+V) để gửi ngay cho khách.");
                 return;
             } catch (clipErr) {
                 console.log("Trình duyệt không hỗ trợ copy ảnh trực tiếp:", clipErr);
@@ -1407,7 +2057,7 @@ window.exportMonthBillsCSV = () => {
     document.body.removeChild(link);
 };
 
-// --- 7. QUẢN LÝ LƯU TRÚ, GỘP PHÒNG, CCCD, TẠM TRÚ & GIÁ RIÊNG ---
+// --- 7. QUẢN LÝ LƯU TRÚ, GỘP PHÒNG, CCCD, TẠM TRÚ & KẾT NỐI TELEGRAM 1 CHẠM ---
 function compressAndConvertImage(file, maxWidth = 1000, quality = 0.7) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -1486,7 +2136,13 @@ window.copyTenantPortalLink = (roomNumber) => {
     const baseUrl = window.location.href.substring(0, window.location.href.lastIndexOf('/') + 1);
     const link = `${baseUrl}khachthuephong.html?room=${encodeURIComponent(roomNumber)}`;
     navigator.clipboard.writeText(link);
-    alert(`✅ Đã sao chép link Cổng Khách Thuê Phòng ${roomNumber}:\n${link}\n\nKhách có thể nhập 4 số cuối SĐT/CCCD để đăng nhập, cài đặt Telegram (@NexaHouse_Bot) nhận hóa đơn tự động & báo sửa chữa.`);
+    alert(`✅ Đã sao chép link Cổng Khách Thuê Phòng ${roomNumber}:\n${link}\n\nKhách có thể bấm nút Kết nối Telegram 1 chạm ngay trên trang này mà không cần nhập ID.`);
+};
+
+window.copyOneTapTelegramLink = (roomId, roomNumber) => {
+    const link = getTelegramOneTapLink(roomId);
+    navigator.clipboard.writeText(link);
+    alert(`✅ Đã sao chép Link Kết Nối Telegram 1 Chạm cho Phòng ${roomNumber}:\n${link}\n\nGửi link này cho khách -> Khách bấm Start trên Telegram -> Hệ thống tự động nhận diện phòng!`);
 };
 
 window.openEditRoomTeleModal = (roomId) => {
@@ -1497,11 +2153,13 @@ window.openEditRoomTeleModal = (roomId) => {
     const content = document.getElementById('modalContent');
     modal.classList.remove('hidden');
 
+    const oneTapLink = getTelegramOneTapLink(roomId);
+
     content.innerHTML = `
         <div class="space-y-4 text-slate-800">
             <div class="flex justify-between items-center pb-2 border-b border-slate-100">
                 <div>
-                    <h3 class="text-base font-black uppercase text-sky-600">Telegram Nhận Hóa Đơn</h3>
+                    <h3 class="text-base font-black uppercase text-sky-600">Kết Nối Telegram 1 Chạm</h3>
                     <p class="text-[10px] font-bold text-slate-400">Phòng ${r.roomNumber} - ${r.tenantName || 'Khách thuê'}</p>
                 </div>
                 <button onclick="openModal('detail', '${roomId}')" class="w-7 h-7 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
@@ -1509,19 +2167,26 @@ window.openEditRoomTeleModal = (roomId) => {
                 </button>
             </div>
 
-            <div class="bg-sky-50 border border-sky-100 p-3 rounded-2xl text-[11px] text-sky-900 space-y-1">
-                <p class="font-bold"><i class="fa-brands fa-telegram text-sky-500 mr-1"></i>Bot gửi thông báo: @NexaHouse_Bot</p>
-                <p class="text-[10px] text-sky-700">Khách cần mở <strong>@NexaHouse_Bot</strong> trên Telegram và bấm <strong>Start</strong> trước khi nhận tin nhắn hóa đơn chốt sổ cuối tháng.</p>
+            <div class="bg-sky-50 border border-sky-200 p-3.5 rounded-2xl text-[11px] text-sky-900 space-y-2">
+                <p class="font-bold"><i class="fa-brands fa-telegram text-sky-500 mr-1"></i>Cách 1: Khách bấm link 1 chạm (Không cần ID)</p>
+                <p class="text-[10px] text-sky-700">Gửi đường dẫn dưới đây cho khách, khách mở lên bấm <strong>Start</strong> sau đó bạn bấm <strong>Đồng bộ ngay</strong>:</p>
+                <div class="flex gap-1.5">
+                    <input type="text" readonly value="${oneTapLink}" class="flex-1 p-2 bg-white border border-sky-200 rounded-xl text-[10px] font-mono text-slate-700 outline-none">
+                    <button type="button" onclick="copyOneTapTelegramLink('${roomId}', '${r.roomNumber}')" class="px-3 py-2 bg-sky-600 text-white rounded-xl font-bold text-[10px] uppercase shrink-0">Copy</button>
+                </div>
+                <button type="button" onclick="syncTelegramConnections(false).then(() => openModal('detail', '${roomId}'))" class="w-full py-2 bg-white hover:bg-sky-100 border border-sky-300 text-sky-700 rounded-xl font-bold text-[10px] uppercase">
+                    <i class="fa-solid fa-rotate mr-1"></i> Đồng bộ ngay sau khi khách bấm Start
+                </button>
             </div>
 
-            <div class="space-y-1">
-                <label class="text-[10px] font-bold text-slate-500 uppercase ml-1">Telegram Chat ID của khách</label>
-                <input type="text" id="edit-room-tele-id" value="${r.tenantTeleChatId || ''}" placeholder="Nhập dãy số Chat ID (VD: 123456789)"
-                    class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-black text-sky-700 outline-none focus:border-sky-500">
+            <div class="space-y-1 pt-1 border-t border-slate-100">
+                <label class="text-[10px] font-bold text-slate-500 uppercase ml-1">Cách 2: Hoặc nhập trực tiếp Chat ID (nếu có)</label>
+                <input type="text" id="edit-room-tele-id" value="${r.tenantTeleChatId || ''}" placeholder="VD: 123456789"
+                    class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-black text-sky-700 outline-none focus:border-sky-500">
             </div>
 
             <div class="grid grid-cols-2 gap-2 pt-1">
-                <button type="button" onclick="openModal('detail', '${roomId}')" class="py-2.5 bg-slate-100 text-slate-600 rounded-xl font-bold text-xs uppercase">Hủy</button>
+                <button type="button" onclick="openModal('detail', '${roomId}')" class="py-2.5 bg-slate-100 text-slate-600 rounded-xl font-bold text-xs uppercase">Đóng</button>
                 <button type="button" onclick="saveRoomTeleChatId('${roomId}')" class="py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-xs uppercase shadow-md">Lưu Chat ID</button>
             </div>
         </div>
@@ -1593,8 +2258,7 @@ window.openMergeRoomsModal = (mainRoomId) => {
                     `;
                 }).join('') : `
                     <p class="text-xs text-slate-400 text-center py-4 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-                        Không có phòng đang thuê nào khác khả dụng để gộp.<br>
-                        <span class="text-[10px]">(Hãy nhận phòng cho cả 3 phòng trước rồi bấm Gộp tại đây)</span>
+                        Không có phòng đang thuê nào khác khả dụng để gộp.
                     </p>
                 `}
             </div>
@@ -1980,15 +2644,20 @@ function renderRoomDetail(id, container) {
             <div class="bg-sky-50/80 border border-sky-200/80 p-3 rounded-2xl flex items-center justify-between gap-2 text-xs">
                 <div>
                     <span class="text-[9px] font-black uppercase text-sky-700 flex items-center gap-1">
-                        <i class="fa-brands fa-telegram text-sky-500"></i> Telegram (@NexaHouse_Bot)
+                        <i class="fa-brands fa-telegram text-sky-500"></i> Telegram 1 Chạm (@NexaHouse_Bot)
                     </span>
                     <span class="font-bold text-slate-700 text-[11px] block mt-0.5">
-                        ${r.tenantTeleChatId ? `Chat ID: <span class="font-mono text-sky-700">${r.tenantTeleChatId}</span>` : 'Khách chưa liên kết Chat ID'}
+                        ${r.tenantTeleChatId ? `✅ Đã kết nối (${r.tenantTeleName || r.tenantTeleChatId})` : '⏳ Chưa kết nối (Bấm lấy link gửi khách)'}
                     </span>
                 </div>
-                <button onclick="openEditRoomTeleModal('${id}')" class="bg-sky-600 hover:bg-sky-700 text-white px-2.5 py-1.5 rounded-xl font-bold text-[10px] uppercase shadow-sm active:scale-95 transition-all">
-                    ${r.tenantTeleChatId ? 'Sửa ID' : 'Nhập ID'}
-                </button>
+                <div class="flex items-center gap-1">
+                    <button onclick="copyOneTapTelegramLink('${id}', '${r.roomNumber}')" title="Copy link kết nối 1 chạm" class="bg-white border border-sky-200 text-sky-700 hover:bg-sky-100 px-2 py-1.5 rounded-xl font-bold text-[10px] uppercase">
+                        <i class="fa-solid fa-link"></i> Link 1 chạm
+                    </button>
+                    <button onclick="openEditRoomTeleModal('${id}')" class="bg-sky-600 hover:bg-sky-700 text-white px-2 py-1.5 rounded-xl font-bold text-[10px] uppercase shadow-sm">
+                        <i class="fa-solid fa-gear"></i>
+                    </button>
+                </div>
             </div>
         ` : '';
 
@@ -2092,7 +2761,7 @@ function renderRoomDetail(id, container) {
                         <i class="fa-solid fa-file-contract"></i> Hợp Đồng
                     </button>
                     <button onclick="copyTenantPortalLink('${r.roomNumber}')" class="py-2.5 bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 rounded-xl text-[11px] font-black uppercase active:scale-95 transition-all flex items-center justify-center gap-1">
-                        <i class="fa-solid fa-link"></i> Link Khách
+                        <i class="fa-solid fa-globe"></i> Cổng Khách
                     </button>
                 </div>
 
@@ -2304,6 +2973,7 @@ window.updateStatus = async (id, status) => {
         updates.tenantPhone = null;
         updates.tenantCCCD = null;
         updates.tenantTeleChatId = null;
+        updates.tenantTeleName = null;
         updates.members = null;
         updates.depositAmount = 0;
         updates.checkInDate = null;
@@ -2926,7 +3596,7 @@ window.openEditBillModal = (year, month, billId) => {
                 </div>
 
                 <div class="space-y-2">
-                    ${meters.map((m, idx) => `
+                    ${meters.map((m) => `
                         <div class="edit-meter-row bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-2" data-room-id="${m.roomId || ''}" data-room-num="${m.roomNumber}" data-rate="${m.rate || 3500}">
                             <span class="text-[10px] font-extrabold uppercase text-slate-500">Điện P.${m.roomNumber} (${Number(m.rate || 3500).toLocaleString()}đ/kWh)</span>
                             <div class="grid grid-cols-2 gap-2">
@@ -3144,9 +3814,21 @@ window.deleteBill = async (year, month, billId) => {
 window.saveTelegramSettings = async () => {
     const botToken = document.getElementById('cfg-tele-token').value.trim();
     const chatId = document.getElementById('cfg-tele-chatid').value.trim();
-    await update(ref(db, 'system_settings/tele'), { botToken, chatId });
-    teleConfig = { botToken, chatId };
-    alert("Đã lưu cấu hình Telegram (@NexaHouse_Bot) thành công!");
+    let botUsername = (document.getElementById('cfg-tele-username')?.value.trim() || "NexaHouse_Bot").replace(/^@/, "");
+
+    if (botToken) {
+        try {
+            const res = await fetch(`https://api.telegram.org/bot${botToken}/getMe`);
+            const data = await res.json();
+            if (data.ok && data.result?.username) {
+                botUsername = data.result.username;
+            }
+        } catch (e) {}
+    }
+
+    await update(ref(db, 'system_settings/tele'), { botToken, chatId, botUsername });
+    teleConfig = { botToken, chatId, botUsername };
+    alert(`Đã lưu cấu hình Telegram (@${botUsername}) thành công!`);
 };
 
 window.testTelegramMessage = async () => {
