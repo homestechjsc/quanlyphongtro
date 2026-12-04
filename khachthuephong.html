@@ -5,10 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>NEXA HOUSE - Cổng Thông Tin Khách Thuê</title>
 
+    <!-- PWA & ICON CONFIG -->
+    <link rel="manifest" href="manifest-tenant.json">
     <meta name="theme-color" content="#4f46e5">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="NEXA Cư Dân">
     <link rel="icon" type="image/svg+xml" href="./logo.svg">
+    <link rel="apple-touch-icon" href="./logo.svg">
 
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -23,7 +28,7 @@
 
     <style>
         body { font-family: 'Inter', sans-serif; -webkit-tap-highlight-color: transparent; }
-        .safe-area-bottom { padding-bottom: calc(env(safe-area-inset-bottom) + 0.75rem); }
+        .safe-area-bottom { padding-bottom: calc(env(safe-area-inset-bottom) + 0.85rem); }
         ::-webkit-scrollbar { width: 4px; height: 4px; }
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
     </style>
@@ -87,7 +92,7 @@
             </header>
 
             <!-- NỘI DUNG TABS -->
-            <main class="flex-1 p-4 pb-28 space-y-4">
+            <main class="flex-1 p-4 pb-32 space-y-4">
 
                 <!-- TAB 1: TỔNG QUAN PHÒNG & CẢNH BÁO -->
                 <div id="tview-home" class="space-y-4">
@@ -205,19 +210,19 @@
             </main>
 
             <!-- THANH ĐIỀU HƯỚNG DƯỚI -->
-            <nav class="fixed bottom-0 max-w-lg w-full bg-white/95 backdrop-blur-lg border-t border-slate-200/80 px-2 py-2 safe-area-bottom z-40 flex justify-around items-center shadow-lg">
-                <button onclick="switchTenantTab('home')" id="tnav-home" class="tnav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-indigo-600 transition-all">
-                    <i class="fa-solid fa-house text-base"></i>
-                    <span class="text-[10px] font-bold">Phòng ở</span>
+            <nav class="fixed bottom-0 max-w-lg w-full bg-white/95 backdrop-blur-lg border-t border-slate-200/80 px-2 py-2.5 safe-area-bottom z-40 flex justify-around items-center shadow-lg">
+                <button onclick="switchTenantTab('home')" id="tnav-home" class="tnav-btn flex-1 flex flex-col items-center justify-center py-1.5 gap-1 text-indigo-600 active:scale-95 transition-all">
+                    <i class="fa-solid fa-house text-xl"></i>
+                    <span class="text-[11px] font-extrabold tracking-tight">Phòng ở</span>
                 </button>
-                <button onclick="switchTenantTab('bills')" id="tnav-bills" class="tnav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-slate-400 transition-all relative">
-                    <i class="fa-solid fa-file-invoice-dollar text-base"></i>
-                    <span class="text-[10px] font-bold">Hóa đơn</span>
-                    <span id="unpaidBadgeDot" class="hidden absolute top-1 right-8 w-2 h-2 rounded-full bg-rose-500"></span>
+                <button onclick="switchTenantTab('bills')" id="tnav-bills" class="tnav-btn flex-1 flex flex-col items-center justify-center py-1.5 gap-1 text-slate-400 active:scale-95 transition-all relative">
+                    <i class="fa-solid fa-file-invoice-dollar text-xl"></i>
+                    <span class="text-[11px] font-extrabold tracking-tight">Hóa đơn</span>
+                    <span id="unpaidBadgeDot" class="hidden absolute top-1.5 right-8 w-2.5 h-2.5 rounded-full bg-rose-500"></span>
                 </button>
-                <button onclick="switchTenantTab('maintenance')" id="tnav-maintenance" class="tnav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-slate-400 transition-all">
-                    <i class="fa-solid fa-screwdriver-wrench text-base"></i>
-                    <span class="text-[10px] font-bold">Báo sửa chữa</span>
+                <button onclick="switchTenantTab('maintenance')" id="tnav-maintenance" class="tnav-btn flex-1 flex flex-col items-center justify-center py-1.5 gap-1 text-slate-400 active:scale-95 transition-all">
+                    <i class="fa-solid fa-screwdriver-wrench text-xl"></i>
+                    <span class="text-[11px] font-extrabold tracking-tight">Báo sửa chữa</span>
                 </button>
             </nav>
         </div>
@@ -230,6 +235,16 @@
         </div>
 
     </div>
+
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js')
+                    .then((reg) => console.log('NEXA Tenant PWA registered:', reg.scope))
+                    .catch((err) => console.log('Service Worker failed:', err));
+            });
+        }
+    </script>
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
