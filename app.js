@@ -18,6 +18,7 @@ const db = getDatabase(app);
 let rooms = [];
 let allBills = [];
 let allTransactions = [];
+let allMaintenances = [];
 let config = { electric: 3500, water: 15000, internet: 50000, garbage: 30000, parking: 100000 };
 let teleConfig = { botToken: "", chatId: "" };
 let defaultBillTemplate = "【NEXA HOUSE】Chào {ten}, hệ thống gửi bạn hóa đơn tiền phòng {phong} tháng {thang} với tổng số tiền cần thanh toán là: {tien}đ. Vui lòng thanh toán trước ngày 05 hàng tháng. Cảm ơn bạn!";
@@ -34,9 +35,26 @@ function isElectricOrWaterService(key) {
     return isElectric || isWater;
 }
 
-// Hàm làm tròn chuẩn đến hàng nghìn (1.000đ) đồng bộ toàn hệ thống
 function roundThousand(amount) {
     return Math.max(0, Math.round((Number(amount) || 0) / 1000) * 1000);
+}
+
+// Lấy danh sách các phòng phụ đang gộp vào phòng chính
+function getMergedSubRooms(mainRoomId) {
+    return rooms.filter(r => r.status === 'occupied' && r.mergedInto === mainRoomId);
+}
+
+// Lấy danh sách đầy đủ cụm phòng (gồm phòng chính + các phòng phụ)
+function getRoomCluster(mainRoom) {
+    if (!mainRoom) return [];
+    const subRooms = getMergedSubRooms(mainRoom.id);
+    return [mainRoom, ...subRooms];
+}
+
+// Chuỗi hiển thị số phòng (VD: "101 + 102 + 103")
+function getClusterRoomLabel(mainRoom) {
+    const cluster = getRoomCluster(mainRoom);
+    return cluster.map(r => r.roomNumber).join(' + ');
 }
 
 window.toggleWaterInputType = (type) => {
@@ -115,6 +133,19 @@ onValue(ref(db, 'bills'), (snapshot) => {
     updateDashboardMetrics();
 });
 
+onValue(ref(db, 'maintenance_requests'), (snapshot) => {
+    const data = snapshot.val();
+    allMaintenances = [];
+    if (data) {
+        Object.keys(data).forEach(key => {
+            allMaintenances.push({ id: key, ...data[key] });
+        });
+        allMaintenances.sort((a, b) => b.timestamp - a.timestamp);
+    }
+    renderAdminMaintenanceList();
+    renderDashboardMaintenanceAlert();
+});
+
 // --- 2. QUẢN LÝ TABS & SUB-TABS ---
 window.switchTab = (tab) => {
     const views = ['dashboard', 'rooms', 'tenants', 'finance', 'settings'];
@@ -123,32 +154,37 @@ window.switchTab = (tab) => {
         if (el) el.classList.toggle('hidden', v !== tab);
     });
 
-    if (tab === 'dashboard') updateDashboardMetrics();
+    if (tab === 'dashboard') {
+        updateDashboardMetrics();
+        renderDashboardMaintenanceAlert();
+    }
     if (tab === 'settings') {
+        renderAdminMaintenanceList();
         renderConfigSettings();
         renderRoomsManagementList();
         renderTransactionsList();
     }
     if (tab === 'finance') renderFinance();
-    if (tab === 'tenants') fetchAllBills();
+    if (tab === 'tenants') filterBills();
     if (tab === 'rooms') renderRooms();
 };
 
 window.switchSettingSubTab = (sub) => {
-    const subs = ['services', 'rooms_mgr', 'ledger', 'telegram', 'template'];
+    const subs = ['maintenance', 'services', 'rooms_mgr', 'ledger', 'telegram', 'template'];
     subs.forEach(s => {
         const el = document.getElementById(`setting-sec-${s}`);
         const btn = document.getElementById(`subtab-${s}`);
         if (el) el.classList.toggle('hidden', s !== sub);
         if (btn) {
             if (s === sub) {
-                btn.className = "flex-1 py-2 rounded-xl bg-white text-indigo-600 shadow-sm transition-all text-center";
+                btn.className = "flex-1 py-2 px-1.5 rounded-xl bg-white text-indigo-600 shadow-sm transition-all text-center relative whitespace-nowrap";
             } else {
-                btn.className = "flex-1 py-2 rounded-xl text-slate-500 transition-all text-center";
+                btn.className = "flex-1 py-2 px-1.5 rounded-xl text-slate-500 transition-all text-center relative whitespace-nowrap";
             }
         }
     });
     if (sub === 'ledger') renderTransactionsList();
+    if (sub === 'maintenance') renderAdminMaintenanceList();
 };
 
 // --- 3. DASHBOARD METRICS ---
@@ -162,9 +198,6 @@ window.updateDashboardMetrics = function updateDashboardMetrics() {
     if (document.getElementById('stat-occupied')) document.getElementById('stat-occupied').innerText = occupied;
     if (document.getElementById('stat-empty')) document.getElementById('stat-empty').innerText = empty;
     if (document.getElementById('stat-deposit')) document.getElementById('stat-deposit').innerText = deposit;
-
-    const occupancyRate = total > 0 ? Math.round((occupied / total) * 100) : 0;
-    if (document.getElementById('dash-occupancy-rate')) document.getElementById('dash-occupancy-rate').innerText = `${occupancyRate}%`;
 
     const periodFilter = document.getElementById('dashFilterPeriod')?.value || 'all';
     const currentMonth = new Date().getMonth() + 1;
@@ -234,35 +267,77 @@ function renderDueRooms() {
     const badge = document.getElementById('due-count-badge');
     if (!list) return;
 
-    const occupiedRooms = rooms.filter(r => r.status === 'occupied');
+    // Chỉ xét các phòng chính (bỏ qua các phòng phụ đã gộp vào phòng chính để tránh trùng lặp cảnh báo)
+    const occupiedRooms = rooms.filter(r => r.status === 'occupied' && !r.mergedInto);
     const today = new Date();
     
     const dueList = occupiedRooms.filter(r => {
+        if (Number(r.debtAmount || 0) > 0) return true;
         if (!r.nextPaymentDate) return true;
         const nextPay = new Date(r.nextPaymentDate);
         const diffDays = Math.ceil((nextPay - today) / (1000 * 60 * 60 * 24));
         return diffDays <= 5;
     });
 
-    if (badge) badge.innerText = `${dueList.length} phòng`;
+    if (badge) badge.innerText = `${dueList.length} hộ/phòng`;
 
     if (dueList.length === 0) {
         list.innerHTML = `<p class="text-[11px] text-slate-400 text-center py-2 font-medium">Tất cả khách trọ đều đã thanh toán đúng hạn!</p>`;
         return;
     }
 
-    list.innerHTML = dueList.map(r => `
+    list.innerHTML = dueList.map(r => {
+        const hasDebt = Number(r.debtAmount || 0) > 0;
+        const label = getClusterRoomLabel(r);
+        return `
         <div class="flex items-center justify-between p-2.5 bg-slate-50 hover:bg-slate-100 rounded-2xl border border-slate-100 transition-all">
             <div class="flex items-center gap-2.5">
                 <span class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse"></span>
                 <div>
-                    <h5 class="text-xs font-bold text-slate-800">P.${r.roomNumber} - ${r.tenantName || 'Khách thuê'}</h5>
-                    <p class="text-[9px] text-slate-400 font-semibold">Hạn đóng: ${r.nextPaymentDate || 'Chưa cập nhật'}</p>
+                    <h5 class="text-xs font-bold text-slate-800">P.${label} - ${r.tenantName || 'Khách thuê'}</h5>
+                    <p class="text-[9px] ${hasDebt ? 'text-rose-600 font-extrabold' : 'text-slate-400 font-semibold'}">
+                        ${hasDebt ? `Đang nợ T${r.debtMonth || ''}: ${roundThousand(r.debtAmount).toLocaleString()}đ` : `Hạn đóng: ${r.nextPaymentDate || 'Chưa cập nhật'}`}
+                    </p>
                 </div>
             </div>
             <button onclick="sendTenantReminderSMS('${r.id}')" class="bg-indigo-50 text-indigo-600 hover:bg-indigo-100 px-2.5 py-1.5 rounded-xl font-bold text-[10px] flex items-center gap-1 active:scale-95 transition-all">
                 <i class="fa-solid fa-paper-plane"></i> Gửi mẫu
             </button>
+        </div>
+    `}).join('');
+}
+
+function renderDashboardMaintenanceAlert() {
+    const box = document.getElementById('dashMaintenanceBox');
+    const list = document.getElementById('dashMaintenanceList');
+    const navDot = document.getElementById('nav-maint-dot');
+    const subDot = document.getElementById('maint-badge-dot');
+
+    const activeReqs = allMaintenances.filter(m => m.status !== 'done');
+
+    if (navDot) navDot.classList.toggle('hidden', activeReqs.length === 0);
+    if (subDot) subDot.classList.toggle('hidden', activeReqs.length === 0);
+
+    if (!box || !list) return;
+
+    if (activeReqs.length === 0) {
+        box.classList.add('hidden');
+        return;
+    }
+
+    box.classList.remove('hidden');
+    list.innerHTML = activeReqs.slice(0, 3).map(m => `
+        <div onclick="navigateTab('settings'); switchSettingSubTab('maintenance');" class="bg-white p-2.5 rounded-2xl border border-amber-200/80 flex justify-between items-center cursor-pointer hover:bg-amber-50/40 transition-all">
+            <div class="overflow-hidden pr-2">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-[10px] font-black text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">P.${m.roomNumber}</span>
+                    <span class="text-xs font-bold text-slate-800 truncate">${m.category}</span>
+                </div>
+                <p class="text-[10px] text-slate-500 truncate mt-0.5">${m.description}</p>
+            </div>
+            <span class="text-[9px] font-black uppercase px-2 py-0.5 rounded-md shrink-0 ${m.status === 'processing' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-800'}">
+                ${m.status === 'processing' ? 'Đang sửa' : 'Mới'}
+            </span>
         </div>
     `).join('');
 }
@@ -287,6 +362,9 @@ function renderRooms() {
 
         ${zoneRooms.map(r => {
             const hasDebt = (Number(r.debtAmount || 0) > 0);
+            const subRooms = getMergedSubRooms(r.id);
+            const parentRoom = r.mergedInto ? rooms.find(item => item.id === r.mergedInto) : null;
+
             let theme = {
                 cardBg: "bg-white border-slate-200/80 hover:border-emerald-300 hover:shadow-md",
                 iconBg: "bg-emerald-50 text-emerald-600",
@@ -296,7 +374,7 @@ function renderRooms() {
                 subText: `<span class="text-slate-500 font-medium">${Number(r.basePrice || 0).toLocaleString()}đ/tháng</span>`
             };
 
-            if (hasDebt) {
+            if (hasDebt && !parentRoom) {
                 theme = {
                     cardBg: "bg-rose-50/40 border-rose-300 shadow-sm",
                     iconBg: "bg-rose-100 text-rose-600 animate-pulse",
@@ -306,14 +384,25 @@ function renderRooms() {
                     subText: `<span class="text-rose-600 font-extrabold">${roundThousand(r.debtAmount).toLocaleString()}đ</span>`
                 };
             } else if (r.status === 'occupied') {
-                theme = {
-                    cardBg: "bg-indigo-50/30 border-indigo-200 shadow-sm hover:border-indigo-400",
-                    iconBg: "bg-indigo-600 text-white shadow-md shadow-indigo-200",
-                    icon: "fa-user-check",
-                    badgeBg: "bg-indigo-100 text-indigo-700",
-                    badgeText: "Đang ở",
-                    subText: `<span class="text-indigo-700 font-bold truncate block">${r.tenantName || 'Khách thuê'}</span>`
-                };
+                if (parentRoom) {
+                    theme = {
+                        cardBg: "bg-purple-50/40 border-purple-200 shadow-sm hover:border-purple-400",
+                        iconBg: "bg-purple-600 text-white shadow-md shadow-purple-200",
+                        icon: "fa-link",
+                        badgeBg: "bg-purple-100 text-purple-700",
+                        badgeText: `Gộp → P.${parentRoom.roomNumber}`,
+                        subText: `<span class="text-purple-700 font-bold truncate block">${parentRoom.tenantName || r.tenantName || 'Khách thuê'}</span>`
+                    };
+                } else {
+                    theme = {
+                        cardBg: "bg-indigo-50/30 border-indigo-200 shadow-sm hover:border-indigo-400",
+                        iconBg: "bg-indigo-600 text-white shadow-md shadow-indigo-200",
+                        icon: subRooms.length > 0 ? "fa-layer-group" : "fa-user-check",
+                        badgeBg: subRooms.length > 0 ? "bg-indigo-600 text-white" : "bg-indigo-100 text-indigo-700",
+                        badgeText: subRooms.length > 0 ? `Gộp ${subRooms.length + 1}P` : "Đang ở",
+                        subText: `<span class="text-indigo-700 font-bold truncate block">${r.tenantName || 'Khách thuê'}</span>`
+                    };
+                }
             } else if (r.status === 'deposit') {
                 theme = {
                     cardBg: "bg-amber-50/40 border-amber-300 shadow-sm",
@@ -369,12 +458,13 @@ function renderRooms() {
     }).join('');
 }
 
-// --- 5. TÍNH TIỀN & CHỐT SỔ (TAB 3) ---
+// --- 5. TÍNH TIỀN & CHỐT SỔ HỖ TRỢ GỘP NHIỀU PHÒNG (TAB 3) ---
 function renderFinance() {
     const container = document.getElementById('view-finance'); 
     if (!container) return;
     
-    const activeRooms = rooms.filter(r => r.status === 'occupied');
+    // Chỉ hiển thị các phòng chính (các phòng phụ đã được gộp tự động vào phòng chính)
+    const activeMainRooms = rooms.filter(r => r.status === 'occupied' && !r.mergedInto);
     const currentMonth = new Date().getMonth() + 1;
     const currentYear = new Date().getFullYear();
 
@@ -382,14 +472,14 @@ function renderFinance() {
         <div class="space-y-4 animate-in fade-in duration-300">
             <div class="px-1">
                 <h2 class="font-extrabold text-slate-800 text-base">Tính tiền & Chốt sổ</h2>
-                <p class="text-[10px] text-slate-400 font-semibold uppercase">Lập hóa đơn tiền phòng và dịch vụ</p>
+                <p class="text-[10px] text-slate-400 font-semibold uppercase">Hỗ trợ chốt gộp nhiều phòng trên 1 hóa đơn</p>
             </div>
 
             <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-200/80 space-y-4">
                 <div class="grid grid-cols-2 gap-3">
                     <div class="space-y-1">
                         <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Tháng chốt sổ</label>
-                        <select id="financeMonth" class="w-full p-3 bg-slate-50 rounded-2xl border border-slate-200/80 font-bold text-slate-700 outline-none">
+                        <select id="financeMonth" onchange="if(document.getElementById('selectRoomFinance').value) renderSpecificRoomFinance(document.getElementById('selectRoomFinance').value)" class="w-full p-3 bg-slate-50 rounded-2xl border border-slate-200/80 font-bold text-slate-700 outline-none">
                             ${[...Array(12).keys()].map(i => `<option value="${i+1}" ${i+1 === currentMonth ? 'selected' : ''}>Tháng ${i+1}</option>`).join('')}
                         </select>
                     </div>
@@ -400,10 +490,14 @@ function renderFinance() {
                 </div>
 
                 <div class="space-y-1">
-                    <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Chọn phòng cần tính tiền</label>
+                    <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Chọn phòng / Cụm phòng cần tính tiền</label>
                     <select id="selectRoomFinance" class="w-full p-3.5 bg-indigo-50/70 border border-indigo-100 rounded-2xl font-bold text-indigo-600 outline-none" onchange="renderSpecificRoomFinance(this.value)">
                         <option value="">-- Click để chọn phòng --</option>
-                        ${activeRooms.map(r => `<option value="${r.id}">Phòng ${r.roomNumber} - ${r.tenantName}</option>`).join('')}
+                        ${activeMainRooms.map(r => {
+                            const clusterLabel = getClusterRoomLabel(r);
+                            const isMerged = clusterLabel.includes('+');
+                            return `<option value="${r.id}">Phòng ${clusterLabel} ${isMerged ? '[Gộp]' : ''} - ${r.tenantName}</option>`;
+                        }).join('')}
                     </select>
                 </div>
                 
@@ -420,29 +514,70 @@ window.renderSpecificRoomFinance = (id) => {
     const r = rooms.find(room => room.id === id);
     if (!r) return;
 
+    const cluster = getRoomCluster(r);
+    const isMerged = cluster.length > 1;
+
     const month = parseInt(document.getElementById('financeMonth').value) || (new Date().getMonth() + 1);
     const year = parseInt(document.getElementById('financeYear').value) || new Date().getFullYear();
-
-    const baseRoomPrice = Number(r.basePrice) || 0; 
-    const startDate = r.checkInDate ? new Date(r.checkInDate) : new Date(year, month - 1, 1);
     const daysInMonth = new Date(year, month, 0).getDate();
-    
-    let calculatedPrice = baseRoomPrice;
-    let isProrated = false;
-    if (startDate.getMonth() + 1 === month && startDate.getFullYear() === year && startDate.getDate() > 1) {
-        const stayDays = daysInMonth - startDate.getDate() + 1;
-        calculatedPrice = roundThousand((baseRoomPrice / daysInMonth) * stayDays);
-        isProrated = true;
-    }
 
-    const lastE = Number(r.lastElectric || 0);
-    const rateElectric = Number(r.electricRate || config.electric || config.gia_dien || config.dien || 3500);
+    // Tính tổng tiền phòng của cả cụm (tính lẻ từng phòng nếu phòng nào mới vào giữa tháng)
+    let totalFirstMonthPrice = 0;
+    let totalBaseClusterPrice = 0;
+    let prorateNotes = [];
+
+    cluster.forEach(rm => {
+        const rmBase = Number(rm.basePrice) || 0;
+        totalBaseClusterPrice += rmBase;
+
+        const rmStart = rm.checkInDate ? new Date(rm.checkInDate) : new Date(year, month - 1, 1);
+        if (rmStart.getMonth() + 1 === month && rmStart.getFullYear() === year && rmStart.getDate() > 1) {
+            const stayDays = daysInMonth - rmStart.getDate() + 1;
+            const prorated = roundThousand((rmBase / daysInMonth) * stayDays);
+            totalFirstMonthPrice += prorated;
+            prorateNotes.push(`P.${rm.roomNumber} (${stayDays} ngày)`);
+        } else {
+            totalFirstMonthPrice += rmBase;
+        }
+    });
+
     const waterCalcType = r.waterCalcType || 'm3';
-
     const otherServices = Object.keys(config).filter(k => !isElectricOrWaterService(k));
+
+    // Render từng đồng hồ điện của từng phòng trong cụm
+    const electricCardsHTML = cluster.map((rm, idx) => {
+        const lastE = Number(rm.lastElectric || 0);
+        const rateElectric = Number(rm.electricRate || config.electric || config.gia_dien || config.dien || 3500);
+        return `
+            <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-1.5">
+                <div class="flex justify-between items-center text-[10px] text-slate-600 font-bold uppercase">
+                    <span><i class="fa-solid fa-bolt text-amber-500 mr-1"></i>Điện P.${rm.roomNumber} (Cũ: ${lastE})</span>
+                    <span id="diff-e-badge-${rm.id}" class="text-indigo-600 font-extrabold">0 kWh</span>
+                </div>
+                <input type="number" id="cur-e-${rm.id}" data-room-id="${rm.id}" data-room-num="${rm.roomNumber}" data-old="${lastE}" data-rate="${rateElectric}" oninput="updateLiveTotal('${id}')" 
+                    class="fin-electric-input w-full p-2.5 bg-white rounded-xl border border-slate-200 font-black text-indigo-600 text-sm outline-none" placeholder="Nhập số điện mới P.${rm.roomNumber}">
+                <div class="flex justify-between text-[10px] text-slate-400 font-semibold pt-0.5">
+                    <span>${rateElectric.toLocaleString()}đ/kWh</span>
+                    <span id="cost-e-display-${rm.id}" class="font-extrabold text-slate-700">0đ</span>
+                </div>
+            </div>
+        `;
+    }).join('');
 
     detailContainer.innerHTML = `
         <div class="mt-4 pt-4 border-t border-slate-100 space-y-4 animate-in fade-in">
+            ${isMerged ? `
+                <div class="bg-purple-50 border border-purple-200 p-3 rounded-2xl flex items-center justify-between text-xs">
+                    <div class="flex items-center gap-2">
+                        <i class="fa-solid fa-layer-group text-purple-600"></i>
+                        <div>
+                            <span class="font-black text-purple-900 block">Hóa đơn gộp ${cluster.length} phòng: P.${getClusterRoomLabel(r)}</span>
+                            <span class="text-[10px] text-purple-600 font-semibold">${cluster.map(rm => `P.${rm.roomNumber}: ${Number(rm.basePrice || 0).toLocaleString()}đ`).join(' • ')}</span>
+                        </div>
+                    </div>
+                </div>
+            ` : ''}
+
             <div class="bg-gradient-to-r from-indigo-600 to-blue-600 p-4 rounded-2xl text-white shadow-md space-y-3">
                 <div class="flex justify-between items-center">
                     <div>
@@ -451,12 +586,12 @@ window.renderSpecificRoomFinance = (id) => {
                             class="w-16 p-1.5 bg-white/20 rounded-xl border-none font-bold text-center text-white outline-none mt-0.5">
                     </div>
                     <div class="text-right">
-                        <div class="flex items-center justify-end gap-1">
+                        <div class="flex items-center justify-end gap-1 flex-wrap">
                             <p class="text-[10px] font-semibold opacity-80 uppercase">Tiền phòng (T${month}/${year})</p>
-                            ${isProrated ? `<span class="text-[8px] bg-amber-400 text-slate-900 font-extrabold px-1.5 py-0.2 rounded">Tính lẻ ${daysInMonth - startDate.getDate() + 1} ngày</span>` : ''}
+                            ${prorateNotes.length > 0 ? `<span class="text-[8px] bg-amber-400 text-slate-900 font-extrabold px-1.5 py-0.2 rounded">Tính lẻ: ${prorateNotes.join(', ')}</span>` : ''}
                         </div>
-                        <p id="display-first-month" data-first="${calculatedPrice}" data-base="${baseRoomPrice}" class="text-lg font-black mt-0.5">
-                            ${calculatedPrice.toLocaleString()}đ
+                        <p id="display-first-month" data-first="${totalFirstMonthPrice}" data-base="${totalBaseClusterPrice}" class="text-lg font-black mt-0.5">
+                            ${totalFirstMonthPrice.toLocaleString()}đ
                         </p>
                     </div>
                 </div>
@@ -471,33 +606,25 @@ window.renderSpecificRoomFinance = (id) => {
                 </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
-                <!-- KHỐI ĐIỆN -->
-                <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-1.5">
-                    <div class="flex justify-between items-center text-[10px] text-slate-500 font-bold uppercase">
-                        <span><i class="fa-solid fa-bolt text-amber-500 mr-1"></i>Điện (Cũ: ${lastE})</span>
-                        <span id="diff-e-badge" class="text-indigo-600 font-extrabold">0 kWh</span>
-                    </div>
-                    <input type="number" id="cur-e" data-old="${lastE}" data-rate="${rateElectric}" oninput="updateLiveTotal('${id}')" 
-                        class="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-black text-indigo-600 text-sm outline-none" placeholder="Nhập số mới">
-                    <div class="flex justify-between text-[10px] text-slate-400 font-semibold pt-0.5">
-                        <span>${rateElectric.toLocaleString()}đ/kWh</span>
-                        <span id="cost-e-display" class="font-extrabold text-slate-700">0đ</span>
-                    </div>
+            <!-- KHỐI ĐIỆN (TỰ ĐỘNG HIỂN THỊ TỪNG ĐỒNG HỒ THEO SỐ PHÒNG GỘP) -->
+            <div class="space-y-2">
+                <span class="text-[10px] font-extrabold uppercase text-slate-400 ml-1">Chỉ số đồng hồ điện (${cluster.length} đồng hồ)</span>
+                <div class="${isMerged ? 'space-y-2.5' : ''}">
+                    ${electricCardsHTML}
                 </div>
+            </div>
 
-                <!-- KHỐI NƯỚC (CÓ THỂ CHỈNH SỬA TRỰC TIẾP KHI CHỐT SỔ) -->
-                <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-1.5">
-                    <div class="flex justify-between items-center text-[10px] text-slate-500 font-bold uppercase">
-                        <span><i class="fa-solid fa-droplet text-blue-500 mr-1"></i>Nước</span>
-                        <select id="fin-water-type" onchange="changeFinanceWaterMode('${id}', this.value)" class="bg-blue-100/80 text-blue-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded-lg outline-none cursor-pointer">
-                            <option value="m3" ${waterCalcType === 'm3' ? 'selected' : ''}>Theo m³</option>
-                            <option value="person" ${waterCalcType === 'person' ? 'selected' : ''}>Theo người</option>
-                            <option value="room" ${waterCalcType === 'room' ? 'selected' : ''}>Khoán phòng</option>
-                        </select>
-                    </div>
-                    <div id="fin-water-body"></div>
+            <!-- KHỐI NƯỚC -->
+            <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-1.5">
+                <div class="flex justify-between items-center text-[10px] text-slate-500 font-bold uppercase">
+                    <span><i class="fa-solid fa-droplet text-blue-500 mr-1"></i>Tiền Nước</span>
+                    <select id="fin-water-type" onchange="changeFinanceWaterMode('${id}', this.value)" class="bg-blue-100/80 text-blue-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded-lg outline-none cursor-pointer">
+                        <option value="m3" ${waterCalcType === 'm3' ? 'selected' : ''}>Theo m³</option>
+                        <option value="person" ${waterCalcType === 'person' ? 'selected' : ''}>Theo người</option>
+                        <option value="room" ${waterCalcType === 'room' ? 'selected' : ''}>Khoán cố định</option>
+                    </select>
                 </div>
+                <div id="fin-water-body"></div>
             </div>
 
             <div class="space-y-1.5">
@@ -537,36 +664,42 @@ window.renderSpecificRoomFinance = (id) => {
     changeFinanceWaterMode(id, waterCalcType);
 };
 
-// Hàm chuyển đổi & cho phép chỉnh sửa trực tiếp mục nước ngay tại màn hình Chốt sổ
 window.changeFinanceWaterMode = (roomId, mode) => {
     const r = rooms.find(room => room.id === roomId);
     const body = document.getElementById('fin-water-body');
     if (!r || !body) return;
 
+    const cluster = getRoomCluster(r);
     const lastW = Number(r.lastWater || 0);
     const rateWater = Number(r.waterRate || config.water || config.gia_nuoc || config.nuoc || 15000);
-    const memberCount = (Array.isArray(r.members) && r.members.length > 0) ? r.members.length : 1;
+    
+    // Tổng số thành viên của cả cụm phòng
+    let totalMembers = 0;
+    cluster.forEach(rm => {
+        totalMembers += (Array.isArray(rm.members) && rm.members.length > 0) ? rm.members.length : 1;
+    });
 
     if (mode === 'person') {
-        const defaultTotal = memberCount * rateWater;
+        const defaultTotal = totalMembers * rateWater;
         body.innerHTML = `
             <div class="space-y-1">
                 <input type="number" id="cur-w-fixed" value="${defaultTotal}" oninput="updateLiveTotal('${roomId}')" 
                     class="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-black text-blue-600 text-sm outline-none" placeholder="Nhập tiền nước">
                 <div class="flex justify-between text-[10px] text-slate-400 font-semibold pt-0.5">
-                    <span>${memberCount} người × ${rateWater.toLocaleString()}đ</span>
+                    <span>${totalMembers} người × ${rateWater.toLocaleString()}đ</span>
                     <span id="cost-w-display" class="font-extrabold text-slate-700">${defaultTotal.toLocaleString()}đ</span>
                 </div>
             </div>
         `;
     } else if (mode === 'room') {
+        const defaultTotal = rateWater * cluster.length;
         body.innerHTML = `
             <div class="space-y-1">
-                <input type="number" id="cur-w-fixed" value="${rateWater}" oninput="updateLiveTotal('${roomId}')" 
+                <input type="number" id="cur-w-fixed" value="${defaultTotal}" oninput="updateLiveTotal('${roomId}')" 
                     class="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-black text-blue-600 text-sm outline-none" placeholder="Nhập tiền nước">
                 <div class="flex justify-between text-[10px] text-slate-400 font-semibold pt-0.5">
-                    <span>Khoán cố định</span>
-                    <span id="cost-w-display" class="font-extrabold text-slate-700">${rateWater.toLocaleString()}đ</span>
+                    <span>Khoán ${cluster.length} phòng × ${rateWater.toLocaleString()}đ</span>
+                    <span id="cost-w-display" class="font-extrabold text-slate-700">${defaultTotal.toLocaleString()}đ</span>
                 </div>
             </div>
         `;
@@ -578,7 +711,7 @@ window.changeFinanceWaterMode = (roomId, mode) => {
                     <span id="diff-w-badge" class="text-blue-600">0 m³</span>
                 </div>
                 <input type="number" id="cur-w" data-old="${lastW}" data-rate="${rateWater}" oninput="updateLiveTotal('${roomId}')" 
-                    class="w-full p-2 bg-white rounded-xl border border-slate-200 font-black text-blue-600 text-sm outline-none" placeholder="Nhập số mới">
+                    class="w-full p-2 bg-white rounded-xl border border-slate-200 font-black text-blue-600 text-sm outline-none" placeholder="Nhập số nước mới">
                 <div class="flex justify-between items-center text-[10px] text-slate-400 font-semibold pt-0.5">
                     <div class="flex items-center gap-0.5">
                         <input type="number" id="fin-w-rate" value="${rateWater}" oninput="updateLiveTotal('${roomId}')" class="w-14 bg-white border border-slate-200 rounded px-1 py-0.5 text-[10px] font-bold text-slate-700 outline-none">
@@ -599,13 +732,23 @@ window.updateLiveTotal = (roomId) => {
     const prepaidMonths = Math.max(1, Number(document.getElementById('prepaidMonths')?.value) || 1);
     const discount = Number(document.getElementById('discountAmount')?.value) || 0;
     
-    const elE = document.getElementById('cur-e');
-    const lastE = Number(elE?.getAttribute('data-old') || 0);
-    const rateE = Number(elE?.getAttribute('data-rate') || r.electricRate || 3500);
-    const curEVal = elE?.value;
-    const curE = (curEVal !== "" && curEVal !== undefined) ? Number(curEVal) : lastE;
-    const diffE = Math.max(0, curE - lastE);
-    const eCost = diffE * rateE;
+    // Tính tổng tiền điện của tất cả đồng hồ trong cụm phòng
+    let totalECost = 0;
+    document.querySelectorAll('.fin-electric-input').forEach(elE => {
+        const subId = elE.getAttribute('data-room-id');
+        const lastE = Number(elE.getAttribute('data-old') || 0);
+        const rateE = Number(elE.getAttribute('data-rate') || 3500);
+        const curEVal = elE.value;
+        const curE = (curEVal !== "" && curEVal !== undefined) ? Number(curEVal) : lastE;
+        const diffE = Math.max(0, curE - lastE);
+        const eCost = diffE * rateE;
+        totalECost += eCost;
+
+        const diffBadge = document.getElementById(`diff-e-badge-${subId}`);
+        const costDisp = document.getElementById(`cost-e-display-${subId}`);
+        if (diffBadge) diffBadge.innerText = `${diffE} kWh`;
+        if (costDisp) costDisp.innerText = `${eCost.toLocaleString()}đ`;
+    });
 
     const mode = document.getElementById('fin-water-type')?.value || 'm3';
     let wCost = 0;
@@ -625,12 +768,7 @@ window.updateLiveTotal = (roomId) => {
         if (diffWBadge) diffWBadge.innerText = `${diffW} m³`;
     }
 
-    const diffEBadge = document.getElementById('diff-e-badge');
-    const costEDisplay = document.getElementById('cost-e-display');
     const costWDisplay = document.getElementById('cost-w-display');
-
-    if (diffEBadge) diffEBadge.innerText = `${diffE} kWh`;
-    if (costEDisplay) costEDisplay.innerText = `${eCost.toLocaleString()}đ`;
     if (costWDisplay) costWDisplay.innerText = `${wCost.toLocaleString()}đ`;
 
     const displayEl = document.getElementById('display-first-month');
@@ -643,7 +781,7 @@ window.updateLiveTotal = (roomId) => {
         servicesTotal += Number(cb.getAttribute('data-val')) || 0;
     });
 
-    const rawTotal = (roomTotal + eCost + wCost + servicesTotal) - discount;
+    const rawTotal = (roomTotal + totalECost + wCost + servicesTotal) - discount;
     const finalTotal = roundThousand(rawTotal);
     
     const liveTotalEl = document.getElementById('liveTotal');
@@ -654,17 +792,44 @@ window.finalizeBill = async (roomId, isPaid) => {
     const r = rooms.find(room => room.id === roomId);
     if (!r) return;
 
-    const lastE = Number(r.lastElectric || 0);
-    const lastW = Number(r.lastWater || 0);
+    const cluster = getRoomCluster(r);
+    const clusterLabel = getClusterRoomLabel(r);
 
-    const curEVal = document.getElementById('cur-e')?.value;
-    if (curEVal === "") {
-        return alert("Vui lòng nhập chỉ số Điện mới!");
-    }
+    // Kiểm tra và thu thập chỉ số điện từng phòng trong cụm
+    const electricMeters = [];
+    let totalElectricUsage = 0;
+    let totalElectricCost = 0;
 
-    const curE = Number(curEVal);
-    if (curE < lastE) {
-        return alert(`Chỉ số điện mới (${curE}) không được nhỏ hơn chỉ số cũ (${lastE})!`);
+    const electricInputs = document.querySelectorAll('.fin-electric-input');
+    for (const elE of electricInputs) {
+        const subId = elE.getAttribute('data-room-id');
+        const subNum = elE.getAttribute('data-room-num');
+        const oldVal = Number(elE.getAttribute('data-old') || 0);
+        const rateVal = Number(elE.getAttribute('data-rate') || 3500);
+        const newValStr = elE.value;
+
+        if (newValStr === "") {
+            return alert(`Vui lòng nhập chỉ số Điện mới cho Phòng ${subNum}!`);
+        }
+        const newVal = Number(newValStr);
+        if (newVal < oldVal) {
+            return alert(`Chỉ số điện mới của Phòng ${subNum} (${newVal}) không được nhỏ hơn chỉ số cũ (${oldVal})!`);
+        }
+
+        const usage = newVal - oldVal;
+        const cost = usage * rateVal;
+        totalElectricUsage += usage;
+        totalElectricCost += cost;
+
+        electricMeters.push({
+            roomId: subId,
+            roomNumber: subNum,
+            old: oldVal,
+            new: newVal,
+            usage,
+            rate: rateVal,
+            cost
+        });
     }
 
     const month = parseInt(document.getElementById('financeMonth').value);
@@ -672,12 +837,13 @@ window.finalizeBill = async (roomId, isPaid) => {
     const prepaidMonths = Math.max(1, Number(document.getElementById('prepaidMonths').value) || 1);
     const discount = Number(document.getElementById('discountAmount').value) || 0;
 
-    const rateE = Number(r.electricRate || config.electric || config.gia_dien || 3500);
+    const lastW = Number(r.lastWater || 0);
     const waterCalcType = document.getElementById('fin-water-type')?.value || r.waterCalcType || 'm3';
-    const memberCount = (Array.isArray(r.members) && r.members.length > 0) ? r.members.length : 1;
-
-    const diffE = curE - lastE;
-    const electricCost = diffE * rateE;
+    
+    let totalMembers = 0;
+    cluster.forEach(rm => {
+        totalMembers += (Array.isArray(rm.members) && rm.members.length > 0) ? rm.members.length : 1;
+    });
 
     let diffW = 0;
     let waterCost = 0;
@@ -686,7 +852,7 @@ window.finalizeBill = async (roomId, isPaid) => {
 
     if (waterCalcType === 'person' || waterCalcType === 'room') {
         waterCost = Number(document.getElementById('cur-w-fixed')?.value) || 0;
-        finalRateW = waterCalcType === 'person' && memberCount > 0 ? Math.round(waterCost / memberCount) : waterCost;
+        finalRateW = waterCalcType === 'person' && totalMembers > 0 ? Math.round(waterCost / totalMembers) : waterCost;
     } else {
         const curWVal = document.getElementById('cur-w')?.value;
         if (curWVal === "") return alert("Vui lòng nhập chỉ số Nước mới!");
@@ -699,16 +865,9 @@ window.finalizeBill = async (roomId, isPaid) => {
         waterCost = diffW * finalRateW;
     }
     
-    const basePrice = Number(r.basePrice) || 0;
-    const daysInMonth = new Date(year, month, 0).getDate();
-    const startDate = r.checkInDate ? new Date(r.checkInDate) : new Date(year, month - 1, 1);
-    
-    let firstMonthPrice = basePrice;
-    if (startDate.getMonth() + 1 === month && startDate.getFullYear() === year && startDate.getDate() > 1) {
-        const stayDays = daysInMonth - startDate.getDate() + 1;
-        firstMonthPrice = daysInMonth > 0 ? roundThousand((basePrice / daysInMonth) * stayDays) : 0;
-    }
-
+    const displayEl = document.getElementById('display-first-month');
+    const firstMonthPrice = Number(displayEl?.getAttribute('data-first')) || 0;
+    const basePrice = Number(displayEl?.getAttribute('data-base')) || 0;
     const totalRoomPrice = firstMonthPrice + (basePrice * (prepaidMonths - 1));
 
     const servicesDetail = [];
@@ -721,19 +880,30 @@ window.finalizeBill = async (roomId, isPaid) => {
         totalServices += val;
     });
 
-    const rawTotal = (totalRoomPrice + electricCost + waterCost + totalServices) - discount;
+    const rawTotal = (totalRoomPrice + totalElectricCost + waterCost + totalServices) - discount;
     const totalAmount = roundThousand(rawTotal);
+
+    const primaryMeter = electricMeters[0] || { old: 0, new: 0, usage: 0, rate: 3500, cost: 0 };
 
     const billData = {
         roomId, 
-        roomNumber: r.roomNumber, 
+        roomNumber: clusterLabel,
+        mergedRoomIds: cluster.map(rm => rm.id),
+        roomBreakdown: cluster.map(rm => ({ roomNumber: rm.roomNumber, basePrice: Number(rm.basePrice || 0) })),
         tenantName: r.tenantName || 'Khách thuê',
         tenantPhone: r.tenantPhone || '',
         month, 
         year, 
         basePrice,
         roomAmount: totalRoomPrice,
-        electric: { old: lastE, new: curE, usage: diffE, rate: rateE, cost: electricCost },
+        electric: { 
+            old: primaryMeter.old, 
+            new: primaryMeter.new, 
+            usage: totalElectricUsage, 
+            rate: primaryMeter.rate, 
+            cost: totalElectricCost,
+            meters: electricMeters
+        },
         water: { 
             type: waterCalcType,
             old: lastW, 
@@ -741,7 +911,7 @@ window.finalizeBill = async (roomId, isPaid) => {
             usage: diffW, 
             rate: finalRateW, 
             cost: waterCost,
-            note: waterCalcType === 'person' ? `${memberCount} người` : (waterCalcType === 'room' ? 'Khoán phòng' : `${diffW} m³`)
+            note: waterCalcType === 'person' ? `${totalMembers} người` : (waterCalcType === 'room' ? `Khoán ${cluster.length} phòng` : `${diffW} m³`)
         },
         services: servicesDetail,
         servicesAmount: totalServices,
@@ -753,51 +923,39 @@ window.finalizeBill = async (roomId, isPaid) => {
     };
 
     try {
-        await push(ref(db, `bills/${year}/${month}`), billData);
+        const newBillRef = await push(ref(db, `bills/${year}/${month}`), billData);
         
+        const startDate = r.checkInDate ? new Date(r.checkInDate) : new Date(year, month - 1, 1);
         let nextPayDate = new Date(year, month - 1, startDate.getDate());
         nextPayDate.setMonth(nextPayDate.getMonth() + prepaidMonths);
+        const nextPayStr = nextPayDate.toISOString().split('T')[0];
 
-        const roomUpdates = { 
-            lastElectric: curE, 
-            nextPaymentDate: nextPayDate.toISOString().split('T')[0],
-            debtAmount: isPaid ? 0 : totalAmount,
-            debtMonth: isPaid ? null : month
-        };
-        if (waterCalcType === 'm3') {
-            roomUpdates.lastWater = finalCurW;
+        // Cập nhật chỉ số điện mới cho TẤT CẢ các phòng trong cụm
+        for (const meter of electricMeters) {
+            const isMain = (meter.roomId === roomId);
+            const updates = {
+                lastElectric: meter.new,
+                nextPaymentDate: nextPayStr,
+                debtAmount: isMain ? (isPaid ? 0 : totalAmount) : 0,
+                debtMonth: isMain ? (isPaid ? null : month) : null
+            };
+            if (isMain && waterCalcType === 'm3') {
+                updates.lastWater = finalCurW;
+            }
+            await update(ref(db, `rooms/${meter.roomId}`), updates);
         }
-
-        await update(ref(db, `rooms/${roomId}`), roomUpdates);
         
-        alert(`Đã ${isPaid ? 'thu tiền' : 'lưu nợ'} P.${r.roomNumber} (${totalAmount.toLocaleString()}đ) thành công!`);
-        renderFinance(); 
+        alert(`Đã ${isPaid ? 'thu tiền' : 'lưu nợ'} P.${clusterLabel} (${totalAmount.toLocaleString()}đ) thành công!`);
+        renderFinance();
+        if (newBillRef && newBillRef.key) {
+            viewBillDetailModal(year, month, newBillRef.key, false);
+        }
     } catch (e) {
         alert("Lỗi lưu dữ liệu: " + e.message);
     }
 };
 
 // --- 6. QUẢN LÝ HÓA ĐƠN & XUẤT ẢNH PHIẾU THU (TAB 4) ---
-function fetchAllBills() {
-    const billsRef = ref(db, 'bills');
-    onValue(billsRef, (snapshot) => {
-        const data = snapshot.val();
-        allBills = [];
-        if (data) {
-            Object.keys(data).forEach(year => {
-                Object.keys(data[year]).forEach(month => {
-                    Object.keys(data[year][month]).forEach(id => {
-                        allBills.push({ id, ...data[year][month][id] });
-                    });
-                });
-            });
-            allBills.sort((a, b) => b.timestamp - a.timestamp);
-        }
-        filterBills();
-        updateDashboardMetrics();
-    });
-}
-
 window.setQuickFilter = (type) => {
     const now = new Date();
     const btnThisMonth = document.getElementById('btn-flt-thisMonth');
@@ -838,7 +996,7 @@ window.filterBills = () => {
     if (!container) return;
 
     const filtered = allBills.filter(b => {
-        const matchKeyword = (b.tenantName || '').toLowerCase().includes(keyword) || (b.roomNumber || '').toString().includes(keyword);
+        const matchKeyword = (b.tenantName || '').toLowerCase().includes(keyword) || (b.roomNumber || '').toString().toLowerCase().includes(keyword);
         const matchMonth = !filterMonth || b.month.toString() === filterMonth;
         const matchStatus = !filterStatus || b.status === filterStatus;
         return matchKeyword && matchMonth && matchStatus;
@@ -942,12 +1100,22 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
         waterDetailSub = w.note || `${Number(w.rate || 0).toLocaleString()}đ/người`;
     } else if (w.type === 'room') {
         waterTitle = `Tiền nước (Trọn gói phòng)`;
-        waterDetailSub = `Khoán cố định theo tháng`;
+        waterDetailSub = w.note || `Khoán cố định theo tháng`;
     }
+
+    // Chi tiết tiền phòng nếu gộp nhiều phòng
+    const roomSubLine = (Array.isArray(bill.roomBreakdown) && bill.roomBreakdown.length > 1)
+        ? `<p class="text-[9px] text-slate-400 font-medium">${bill.roomBreakdown.map(rb => `P.${rb.roomNumber}: ${Number(rb.basePrice).toLocaleString()}đ`).join(' + ')}</p>`
+        : '';
+
+    // Chi tiết các đồng hồ điện nếu gộp nhiều phòng
+    const hasMultiMeters = Array.isArray(e.meters) && e.meters.length > 1;
+    const electricSubLines = hasMultiMeters
+        ? e.meters.map(m => `<p class="text-[9px] text-slate-400 font-medium">• P.${m.roomNumber}: ${m.old} → ${m.new} (${m.usage} kWh × ${Number(m.rate).toLocaleString()}đ = ${Number(m.cost).toLocaleString()}đ)</p>`).join('')
+        : `<p class="text-[9px] text-slate-400 font-medium">${e.old} → ${e.new} (${Number(e.rate || 0).toLocaleString()}đ/kWh)</p>`;
 
     content.innerHTML = `
         <div class="space-y-3 text-slate-800">
-            <!-- KHUNG PHIẾU THU DÙNG ĐỂ CHỤP ẢNH XUẤT FILE -->
             <div id="billReceiptCard" class="bg-white p-5 rounded-2xl border-2 border-slate-200 space-y-4">
                 <div class="flex items-center justify-between border-b border-slate-200 pb-3">
                     <div class="flex items-center gap-2">
@@ -981,15 +1149,18 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
                         <span>Thành tiền</span>
                     </div>
                     
-                    <div class="flex justify-between items-center">
-                        <span class="font-medium text-slate-700">1. Tiền phòng (${bill.prepaidMonths || 1} tháng)</span>
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <span class="font-medium text-slate-700">1. Tiền phòng (${bill.prepaidMonths || 1} tháng)</span>
+                            ${roomSubLine}
+                        </div>
                         <span class="font-bold text-slate-900">${Number(bill.roomAmount || bill.basePrice || 0).toLocaleString()}đ</span>
                     </div>
 
                     <div class="flex justify-between items-start">
                         <div>
                             <span class="font-medium text-slate-700">2. Tiền điện (${e.usage} kWh)</span>
-                            <p class="text-[9px] text-slate-400 font-medium">${e.old} → ${e.new} (${Number(e.rate || 0).toLocaleString()}đ/kWh)</p>
+                            ${electricSubLines}
                         </div>
                         <span class="font-bold text-slate-900">${Number(e.cost || 0).toLocaleString()}đ</span>
                     </div>
@@ -1027,7 +1198,6 @@ window.viewBillDetailModal = (year, month, billId, autoExport = false) => {
                 </div>
             </div>
 
-            <!-- CÁC NÚT XUẤT HÌNH ẢNH GỬI ZALO -->
             <div class="grid grid-cols-2 gap-2 pt-1">
                 <button onclick="exportBillImage('${bill.roomNumber}', '${bill.month}', 'copy')" class="py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all">
                     <i class="fa-solid fa-copy"></i> Copy ảnh (Dán Zalo)
@@ -1064,7 +1234,8 @@ window.exportBillImage = async (roomNumber, month, action = 'copy') => {
             cacheBust: true
         });
 
-        const fileName = `PhieuThu_P${roomNumber}_Thang${month}.png`;
+        const safeRoomName = roomNumber.replace(/\s+/g, '');
+        const fileName = `PhieuThu_P${safeRoomName}_Thang${month}.png`;
 
         const triggerDownload = (url) => {
             const link = document.createElement('a');
@@ -1135,8 +1306,6 @@ window.payQuick = async (year, month, billId) => {
         }
 
         alert(`Đã xác nhận thu tiền P.${bill.roomNumber} thành công!`);
-        fetchAllBills();
-        updateDashboardMetrics();
     } catch (e) {
         alert("Lỗi cập nhật thanh toán: " + e.message);
     }
@@ -1150,7 +1319,7 @@ window.exportMonthBillsCSV = () => {
 
     allBills.forEach(b => {
         const d = new Date(b.timestamp).toLocaleDateString('vi-VN');
-        csvContent += `${b.roomNumber},"${b.tenantName}",${b.month},${b.year},${roundThousand(b.totalAmount)},${b.discount || 0},${b.status === 'paid' ? 'Da_Thu' : 'Con_No'},${d}\n`;
+        csvContent += `"${b.roomNumber}","${b.tenantName}",${b.month},${b.year},${roundThousand(b.totalAmount)},${b.discount || 0},${b.status === 'paid' ? 'Da_Thu' : 'Con_No'},${d}\n`;
     });
 
     const encodedUri = encodeURI(csvContent);
@@ -1162,7 +1331,7 @@ window.exportMonthBillsCSV = () => {
     document.body.removeChild(link);
 };
 
-// --- 7. QUẢN LÝ LƯU TRÚ, CCCD, TẠM TRÚ & GIÁ RIÊNG ---
+// --- 7. QUẢN LÝ LƯU TRÚ, GỘP PHÒNG, CCCD, TẠM TRÚ & GIÁ RIÊNG ---
 function compressAndConvertImage(file, maxWidth = 1000, quality = 0.7) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -1216,7 +1385,7 @@ window.handleCCCDUpload = async (input, previewId, hiddenInputId) => {
     }
 };
 
-window.viewFullImage = (src, title = "Xem ảnh CCCD") => {
+window.viewFullImage = (src, title = "Xem ảnh") => {
     const modal = document.getElementById('mainModal');
     const content = document.getElementById('modalContent');
     modal.classList.remove('hidden');
@@ -1235,6 +1404,116 @@ window.viewFullImage = (src, title = "Xem ảnh CCCD") => {
             <button onclick="closeModal()" class="w-full py-2.5 bg-slate-100 text-slate-600 rounded-xl font-bold text-xs uppercase">Đóng</button>
         </div>
     `;
+};
+
+window.copyTenantPortalLink = (roomNumber) => {
+    const baseUrl = window.location.href.substring(0, window.location.href.lastIndexOf('/') + 1);
+    const link = `${baseUrl}khachthuephong.html?room=${encodeURIComponent(roomNumber)}`;
+    navigator.clipboard.writeText(link);
+    alert(`✅ Đã sao chép link Cổng Khách Thuê Phòng ${roomNumber}:\n${link}\n\nKhách chỉ cần nhập 4 số cuối SĐT hoặc CCCD để đăng nhập xem hóa đơn & báo sửa chữa.`);
+};
+
+// Mở modal gộp thêm phòng vào phòng chính
+window.openMergeRoomsModal = (mainRoomId) => {
+    const mainRoom = rooms.find(r => r.id === mainRoomId);
+    if (!mainRoom) return;
+
+    const modal = document.getElementById('mainModal');
+    const content = document.getElementById('modalContent');
+    modal.classList.remove('hidden');
+
+    // Lấy các phòng đang ở (occupied) khác phòng chính, chưa bị gộp vào phòng khác và không phải là phòng chính của cụm khác
+    const candidateRooms = rooms.filter(r => {
+        if (r.id === mainRoomId) return false;
+        if (r.status !== 'occupied') return false;
+        if (r.mergedInto && r.mergedInto !== mainRoomId) return false;
+        if (getMergedSubRooms(r.id).length > 0) return false;
+        return true;
+    });
+
+    content.innerHTML = `
+        <div class="space-y-4 text-slate-800">
+            <div class="flex justify-between items-center pb-2 border-b border-slate-100">
+                <div>
+                    <h3 class="text-base font-black uppercase text-purple-700">Gộp Phòng Thanh Toán</h3>
+                    <p class="text-[10px] font-bold text-slate-400">Phòng chính: P.${mainRoom.roomNumber} (${mainRoom.tenantName})</p>
+                </div>
+                <button onclick="openModal('detail', '${mainRoomId}')" class="w-7 h-7 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
+                    <i class="fa-solid fa-times text-xs"></i>
+                </button>
+            </div>
+
+            <div class="bg-purple-50/70 border border-purple-100 p-3 rounded-2xl text-[11px] text-purple-900 space-y-1">
+                <p class="font-bold"><i class="fa-solid fa-circle-info mr-1"></i>Cách hoạt động khi gộp:</p>
+                <p class="text-[10px] text-purple-700">• Khi chốt sổ <strong>P.${mainRoom.roomNumber}</strong>, hệ thống tự động cộng tiền phòng của các phòng gộp cùng và hiển thị đủ các ô nhập chỉ số đồng hồ điện riêng từng phòng trên 1 hóa đơn duy nhất.</p>
+            </div>
+
+            <div class="space-y-2 max-h-[240px] overflow-y-auto pr-1">
+                <span class="text-[10px] font-extrabold uppercase text-slate-400 ml-1">Chọn các phòng thuê cùng khách để gộp chung:</span>
+                ${candidateRooms.length > 0 ? candidateRooms.map(cr => {
+                    const isChecked = cr.mergedInto === mainRoomId;
+                    return `
+                        <label class="flex items-center justify-between p-3 bg-white border ${isChecked ? 'border-purple-400 bg-purple-50/30' : 'border-slate-200'} rounded-2xl cursor-pointer hover:bg-slate-50 transition-all">
+                            <div class="flex items-center gap-2.5">
+                                <input type="checkbox" value="${cr.id}" ${isChecked ? 'checked' : ''} class="merge-room-checkbox w-4 h-4 text-purple-600 rounded border-slate-300">
+                                <div>
+                                    <span class="text-xs font-black text-slate-800 block">Phòng ${cr.roomNumber} <span class="text-[10px] font-normal text-slate-400">(${cr.zone || 'Khu vực'})</span></span>
+                                    <span class="text-[10px] font-semibold text-slate-500">${cr.tenantName || 'Khách thuê'} • Giá: ${Number(cr.basePrice || 0).toLocaleString()}đ</span>
+                                </div>
+                            </div>
+                            <span class="text-[9px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">Điện cũ: ${cr.lastElectric || 0}</span>
+                        </label>
+                    `;
+                }).join('') : `
+                    <p class="text-xs text-slate-400 text-center py-4 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                        Không có phòng đang thuê nào khác khả dụng để gộp.<br>
+                        <span class="text-[10px]">(Hãy nhận phòng cho cả 3 phòng trước rồi bấm Gộp tại đây)</span>
+                    </p>
+                `}
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-2">
+                <button type="button" onclick="openModal('detail', '${mainRoomId}')" class="py-3 bg-slate-100 text-slate-600 rounded-xl font-bold text-xs uppercase">Quay lại</button>
+                <button type="button" onclick="saveMergedRooms('${mainRoomId}')" class="py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-xl font-bold text-xs uppercase shadow-md active:scale-95 transition-all">
+                    <i class="fa-solid fa-link mr-1"></i> Lưu cấu hình gộp
+                </button>
+            </div>
+        </div>
+    `;
+};
+
+window.saveMergedRooms = async (mainRoomId) => {
+    const checkboxes = document.querySelectorAll('.merge-room-checkbox');
+    try {
+        for (const cb of checkboxes) {
+            const subRoomId = cb.value;
+            if (cb.checked) {
+                await update(ref(db, `rooms/${subRoomId}`), {
+                    mergedInto: mainRoomId,
+                    debtAmount: 0,
+                    debtMonth: null
+                });
+            } else {
+                await update(ref(db, `rooms/${subRoomId}`), {
+                    mergedInto: null
+                });
+            }
+        }
+        alert("✅ Đã cập nhật danh sách phòng gộp thành công!");
+        openModal('detail', mainRoomId);
+    } catch (e) {
+        alert("Lỗi khi lưu cấu hình gộp phòng: " + e.message);
+    }
+};
+
+window.unmergeSelfRoom = async (subRoomId) => {
+    if (!confirm("Tách phòng này ra khỏi nhóm gộp để tính tiền riêng?")) return;
+    try {
+        await update(ref(db, `rooms/${subRoomId}`), { mergedInto: null });
+        openModal('detail', subRoomId);
+    } catch (e) {
+        alert("Lỗi tách phòng: " + e.message);
+    }
 };
 
 window.toggleMemberTamTru = async (roomId, memberIndex) => {
@@ -1538,8 +1817,42 @@ function renderRoomDetail(id, container) {
         const cccdFront = r.cccdFront || "";
         const cccdBack = r.cccdBack || "";
 
+        const subRooms = getMergedSubRooms(id);
+        const parentRoom = r.mergedInto ? rooms.find(item => item.id === r.mergedInto) : null;
+
+        let mergeBannerHTML = "";
+        if (parentRoom) {
+            mergeBannerHTML = `
+                <div class="bg-purple-50 border border-purple-200 p-3 rounded-2xl flex items-center justify-between gap-2 text-xs">
+                    <div>
+                        <span class="text-[9px] font-black uppercase text-purple-600 block">Đang gộp hóa đơn vào</span>
+                        <span class="font-extrabold text-purple-900">Phòng ${parentRoom.roomNumber} (${parentRoom.tenantName})</span>
+                    </div>
+                    <button onclick="unmergeSelfRoom('${id}')" class="bg-white border border-purple-200 text-purple-700 hover:bg-purple-100 px-2.5 py-1.5 rounded-xl font-bold text-[10px] uppercase">
+                        Tách riêng
+                    </button>
+                </div>
+            `;
+        } else {
+            mergeBannerHTML = `
+                <div class="bg-purple-50/70 border border-purple-200/80 p-3 rounded-2xl flex items-center justify-between gap-2 text-xs">
+                    <div>
+                        <span class="text-[9px] font-black uppercase text-purple-700 block">Gộp hóa đơn nhiều phòng</span>
+                        <span class="font-bold text-slate-700 text-[11px]">
+                            ${subRooms.length > 0 ? `Đang gộp chung: P.${getClusterRoomLabel(r)}` : 'Chưa gộp thêm phòng nào'}
+                        </span>
+                    </div>
+                    <button onclick="openMergeRoomsModal('${id}')" class="bg-purple-600 hover:bg-purple-700 text-white px-2.5 py-1.5 rounded-xl font-bold text-[10px] uppercase shadow-sm active:scale-95 transition-all">
+                        <i class="fa-solid fa-layer-group mr-1"></i> ${subRooms.length > 0 ? 'Sửa gộp' : 'Gộp phòng'}
+                    </button>
+                </div>
+            `;
+        }
+
         actionHTML = `
             <div class="space-y-3">
+                ${mergeBannerHTML}
+
                 <div class="flex justify-between items-center px-1">
                     <span class="text-xs font-black uppercase text-indigo-900 flex items-center gap-1.5">
                         <i class="fa-solid fa-users text-indigo-600"></i> Thành viên lưu trú (${memberList.length} người)
@@ -1630,12 +1943,17 @@ function renderRoomDetail(id, container) {
                     </div>
                 </div>
 
-                <button onclick="window.open('./hopdong.html?roomId=${id}', '_blank')" class="w-full py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-black uppercase shadow-md active:scale-95 transition-all flex items-center justify-center gap-1.5">
-                    <i class="fa-solid fa-file-contract"></i> Mở & Chỉnh Sửa Hợp Đồng Thuê Trọ
-                </button>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="window.open('./hopdong.html?roomId=${id}', '_blank')" class="py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-[11px] font-black uppercase shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1">
+                        <i class="fa-solid fa-file-contract"></i> Hợp Đồng
+                    </button>
+                    <button onclick="copyTenantPortalLink('${r.roomNumber}')" class="py-2.5 bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 rounded-xl text-[11px] font-black uppercase active:scale-95 transition-all flex items-center justify-center gap-1">
+                        <i class="fa-solid fa-link"></i> Link Khách
+                    </button>
+                </div>
 
-                <div class="grid grid-cols-2 gap-2 pt-1">
-                    <button onclick="sendTenantReminderSMS('${id}')" class="py-2.5 bg-white border border-indigo-200 hover:bg-indigo-50 text-indigo-600 rounded-xl text-xs font-bold uppercase transition-all">
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="sendTenantReminderSMS('${parentRoom ? parentRoom.id : id}')" class="py-2.5 bg-white border border-indigo-200 hover:bg-indigo-50 text-indigo-600 rounded-xl text-xs font-bold uppercase transition-all">
                         <i class="fa-solid fa-paper-plane mr-1"></i> Gửi hóa đơn
                     </button>
                     <button onclick="updateStatus('${id}', 'empty')" class="py-2.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 rounded-xl text-xs font-bold uppercase transition-all">
@@ -1829,6 +2147,14 @@ window.updateStatus = async (id, status) => {
         return;
     }
 
+    // Nếu phòng trả là phòng chính, giải phóng liên kết gộp cho các phòng phụ
+    if (status === 'empty') {
+        const subRooms = getMergedSubRooms(id);
+        for (const sub of subRooms) {
+            await update(ref(db, `rooms/${sub.id}`), { mergedInto: null });
+        }
+    }
+
     const updates = { status };
     if (status === 'empty') {
         updates.tenantName = null;
@@ -1839,10 +2165,12 @@ window.updateStatus = async (id, status) => {
         updates.checkInDate = null;
         updates.booking = null;
         updates.debtAmount = 0;
+        updates.debtMonth = null;
         updates.nextPaymentDate = null;
         updates.cccdFront = null;
         updates.cccdBack = null;
         updates.customContractHTML = null;
+        updates.mergedInto = null;
     }
     await update(ref(db, `rooms/${id}`), updates);
     closeModal();
@@ -1898,10 +2226,6 @@ window.openEditRoomRatesModal = (roomId) => {
                     </div>
                 </div>
 
-                <p class="text-[10px] text-slate-400 italic">
-                    * Đơn giá mới sẽ được áp dụng trực tiếp cho các kỳ tính tiền & chốt sổ tiếp theo của phòng này.
-                </p>
-
                 <div class="grid grid-cols-2 gap-2 pt-2">
                     <button type="button" onclick="openModal('detail', '${roomId}')" class="py-2.5 bg-slate-100 text-slate-600 rounded-xl font-bold text-xs uppercase">Hủy</button>
                     <button type="button" onclick="saveUpdatedRoomRates('${roomId}')" class="py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs uppercase shadow-md active:scale-95 transition-all">Lưu đơn giá</button>
@@ -1935,7 +2259,163 @@ window.saveUpdatedRoomRates = async (roomId) => {
     }
 };
 
-// --- 8. QUẢN LÝ PHÒNG & MODALS TRONG TAB CÀI ĐẶT ---
+// --- 8. QUẢN LÝ YÊU CẦU BẢO TRÌ / SỬA CHỮA TỪ KHÁCH ---
+window.renderAdminMaintenanceList = () => {
+    const container = document.getElementById('adminMaintenanceList');
+    if (!container) return;
+
+    const filterStatus = document.getElementById('maintFilterStatus')?.value || 'all';
+    const filtered = allMaintenances.filter(m => filterStatus === 'all' || m.status === filterStatus);
+
+    if (filtered.length === 0) {
+        container.innerHTML = `
+            <div class="bg-white p-6 rounded-3xl border border-slate-200/80 text-center space-y-1.5">
+                <i class="fa-solid fa-screwdriver-wrench text-slate-300 text-2xl"></i>
+                <p class="text-xs font-bold text-slate-400 uppercase">Không có yêu cầu bảo trì nào</p>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = filtered.map(m => {
+        let statusBadge = `<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md text-[9px] font-black uppercase">Chờ tiếp nhận</span>`;
+        if (m.status === 'processing') statusBadge = `<span class="bg-blue-100 text-blue-700 px-2 py-0.5 rounded-md text-[9px] font-black uppercase">Đang sửa chữa</span>`;
+        if (m.status === 'done') statusBadge = `<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-md text-[9px] font-black uppercase">Đã hoàn thành</span>`;
+
+        return `
+            <div class="bg-white p-3.5 rounded-3xl border border-slate-200/80 shadow-sm space-y-2.5 text-xs">
+                <div class="flex justify-between items-start gap-2">
+                    <div>
+                        <div class="flex items-center gap-1.5">
+                            <span class="bg-indigo-600 text-white text-[10px] font-black px-2 py-0.5 rounded-lg">P.${m.roomNumber}</span>
+                            <h4 class="font-extrabold text-slate-800">${m.category}</h4>
+                        </div>
+                        <p class="text-[10px] text-slate-400 font-semibold mt-0.5">
+                            ${m.tenantName || 'Khách'} • ${new Date(m.timestamp).toLocaleString('vi-VN')}
+                            ${m.priority && m.priority.includes('Gấp') ? `<span class="ml-1 text-rose-600 font-extrabold">[GẤP]</span>` : ''}
+                        </p>
+                    </div>
+                    ${statusBadge}
+                </div>
+
+                <p class="bg-slate-50 p-2.5 rounded-xl text-slate-700 text-[11px] font-medium border border-slate-100">${m.description}</p>
+
+                ${m.photo ? `
+                    <img src="${m.photo}" onclick="viewFullImage('${m.photo}', 'Ảnh sự cố P.${m.roomNumber}')" class="max-h-28 rounded-xl border border-slate-200 object-cover cursor-pointer hover:opacity-90">
+                ` : ''}
+
+                ${m.adminNote ? `
+                    <p class="text-[10px] text-indigo-600 font-semibold bg-indigo-50/60 px-2.5 py-1.5 rounded-xl">
+                        <i class="fa-solid fa-reply mr-1"></i>Phản hồi: ${m.adminNote}
+                    </p>
+                ` : ''}
+
+                <div class="flex items-center gap-1.5 pt-1 border-t border-slate-100">
+                    <button onclick="openProcessMaintenanceModal('${m.id}')" class="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-[10px] uppercase shadow-sm active:scale-95 transition-all">
+                        <i class="fa-solid fa-wrench mr-1"></i> Xử lý & Phản hồi
+                    </button>
+                    <button onclick="deleteAdminMaintenance('${m.id}')" title="Xóa yêu cầu" class="w-8 h-8 bg-rose-50 hover:bg-rose-100 text-rose-500 rounded-xl flex items-center justify-center">
+                        <i class="fa-solid fa-trash text-xs"></i>
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+};
+
+window.openProcessMaintenanceModal = (reqId) => {
+    const item = allMaintenances.find(m => m.id === reqId);
+    if (!item) return;
+
+    const modal = document.getElementById('mainModal');
+    const content = document.getElementById('modalContent');
+    modal.classList.remove('hidden');
+
+    content.innerHTML = `
+        <div class="space-y-4 text-slate-800">
+            <div class="flex justify-between items-center pb-2 border-b border-slate-100">
+                <div>
+                    <h3 class="text-base font-black uppercase text-indigo-600">Xử Lý Yêu Cầu Bảo Trì</h3>
+                    <p class="text-[10px] font-bold text-slate-400">Phòng ${item.roomNumber} - ${item.category}</p>
+                </div>
+                <button onclick="closeModal()" class="w-7 h-7 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
+                    <i class="fa-solid fa-times text-xs"></i>
+                </button>
+            </div>
+
+            <form onsubmit="event.preventDefault(); saveMaintenanceStatus('${reqId}');" class="space-y-3">
+                <div class="space-y-1">
+                    <label class="text-[10px] font-bold text-slate-500 uppercase ml-1">Trạng thái xử lý</label>
+                    <select id="proc-maint-status" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none">
+                        <option value="pending" ${item.status === 'pending' ? 'selected' : ''}>Chờ tiếp nhận</option>
+                        <option value="processing" ${item.status === 'processing' ? 'selected' : ''}>Đang sửa chữa</option>
+                        <option value="done" ${item.status === 'done' ? 'selected' : ''}>Đã hoàn thành</option>
+                    </select>
+                </div>
+
+                <div class="space-y-1">
+                    <label class="text-[10px] font-bold text-slate-500 uppercase ml-1">Phản hồi gửi khách thuê</label>
+                    <textarea id="proc-maint-note" rows="2" placeholder="Ví dụ: Thợ sẽ qua kiểm tra lúc 15h chiều nay..." class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none">${item.adminNote || ''}</textarea>
+                </div>
+
+                <div class="bg-rose-50/60 p-3 rounded-2xl border border-rose-100 space-y-1.5">
+                    <label class="text-[10px] font-bold text-rose-700 uppercase block">Ghi nhận chi phí sửa chữa vào Sổ Chi (nếu có)</label>
+                    <input type="number" id="proc-maint-cost" placeholder="Nhập số tiền chi (VNĐ) - Bỏ trống nếu 0đ" class="w-full p-2 bg-white border border-rose-200 rounded-xl text-xs font-black text-rose-600 outline-none">
+                </div>
+
+                <div class="grid grid-cols-2 gap-2 pt-2">
+                    <button type="button" onclick="closeModal()" class="py-3 bg-slate-100 text-slate-600 rounded-xl font-bold text-xs uppercase">Hủy</button>
+                    <button type="submit" class="py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs uppercase shadow-md">Cập nhật</button>
+                </div>
+            </form>
+        </div>
+    `;
+};
+
+window.saveMaintenanceStatus = async (reqId) => {
+    const item = allMaintenances.find(m => m.id === reqId);
+    if (!item) return;
+
+    const status = document.getElementById('proc-maint-status').value;
+    const adminNote = document.getElementById('proc-maint-note').value.trim();
+    const repairCost = Number(document.getElementById('proc-maint-cost')?.value) || 0;
+
+    try {
+        await update(ref(db, `maintenance_requests/${reqId}`), {
+            status,
+            adminNote,
+            processedAt: Date.now()
+        });
+
+        if (repairCost > 0) {
+            await push(ref(db, 'transactions'), {
+                type: 'expense',
+                amount: repairCost,
+                category: 'Sửa chữa / Bảo trì',
+                date: new Date().toISOString().split('T')[0],
+                room: item.roomNumber || 'Toàn khu',
+                note: `Sửa chữa: ${item.category} - ${item.description}`,
+                timestamp: Date.now()
+            });
+        }
+
+        alert("✅ Đã cập nhật trạng thái bảo trì" + (repairCost > 0 ? ` và tự động ghi phiếu chi ${repairCost.toLocaleString()}đ!` : "!"));
+        closeModal();
+    } catch (e) {
+        alert("Lỗi cập nhật: " + e.message);
+    }
+};
+
+window.deleteAdminMaintenance = async (reqId) => {
+    if (!confirm("Xóa yêu cầu bảo trì này?")) return;
+    try {
+        await remove(ref(db, `maintenance_requests/${reqId}`));
+    } catch (e) {
+        alert("Lỗi xóa: " + e.message);
+    }
+};
+
+// --- 9. QUẢN LÝ PHÒNG & MODALS TRONG TAB CÀI ĐẶT ---
 function renderRoomsManagementList() {
     const container = document.getElementById('roomsManageContainer');
     if (!container) return;
@@ -2012,7 +2492,7 @@ window.deleteRoom = async (id) => {
     }
 };
 
-// --- 9. CÀI ĐẶT ĐƠN GIÁ DỊCH VỤ ---
+// --- 10. CÀI ĐẶT ĐƠN GIÁ DỊCH VỤ ---
 function renderConfigSettings() {
     const container = document.getElementById('configContainer');
     if (!container) return;
@@ -2090,7 +2570,7 @@ window.saveSettings = async () => {
     alert("Đã lưu đơn giá thành công!");
 };
 
-// --- 10. SỔ QUỸ THU - CHI ---
+// --- 11. SỔ QUỸ THU - CHI ---
 window.openTransactionModal = () => {
     const modal = document.getElementById('mainModal');
     const content = document.getElementById('modalContent');
@@ -2264,7 +2744,7 @@ window.deleteTransaction = async (id) => {
     }
 };
 
-// --- 11. SỬA VÀ XÓA HÓA ĐƠN ---
+// --- 12. SỬA VÀ XÓA HÓA ĐƠN ---
 window.openEditBillModal = (year, month, billId) => {
     const bill = allBills.find(b => b.id === billId);
     if (!bill) return;
@@ -2279,6 +2759,9 @@ window.openEditBillModal = (year, month, billId) => {
     const servicesAmount = Number(bill.servicesAmount || 0);
 
     const isMeteredWater = !w.type || w.type === 'm3';
+    const meters = Array.isArray(e.meters) && e.meters.length > 0
+        ? e.meters
+        : [{ roomId: bill.roomId, roomNumber: bill.roomNumber, old: e.old, new: e.new, rate: e.rate || 3500 }];
 
     content.innerHTML = `
         <div class="space-y-4 text-slate-800">
@@ -2298,18 +2781,22 @@ window.openEditBillModal = (year, month, billId) => {
                     <input type="number" id="edit-room-amount" value="${roomAmount}" oninput="recalcEditBillTotal()" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none">
                 </div>
 
-                <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-2">
-                    <span class="text-[10px] font-extrabold uppercase text-slate-400">Chỉ số Điện (Đơn giá: ${Number(e.rate || 3500).toLocaleString()}đ)</span>
-                    <div class="grid grid-cols-2 gap-2">
-                        <div>
-                            <label class="text-[9px] text-slate-400 font-semibold ml-1">Số cũ</label>
-                            <input type="number" id="edit-e-old" value="${e.old}" data-rate="${e.rate || 3500}" oninput="recalcEditBillTotal()" class="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold outline-none">
+                <div class="space-y-2">
+                    ${meters.map((m, idx) => `
+                        <div class="edit-meter-row bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-2" data-room-id="${m.roomId || ''}" data-room-num="${m.roomNumber}" data-rate="${m.rate || 3500}">
+                            <span class="text-[10px] font-extrabold uppercase text-slate-500">Điện P.${m.roomNumber} (${Number(m.rate || 3500).toLocaleString()}đ/kWh)</span>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="text-[9px] text-slate-400 font-semibold ml-1">Số cũ</label>
+                                    <input type="number" value="${m.old}" oninput="recalcEditBillTotal()" class="edit-m-old w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold outline-none">
+                                </div>
+                                <div>
+                                    <label class="text-[9px] text-slate-400 font-semibold ml-1">Số mới</label>
+                                    <input type="number" value="${m.new}" oninput="recalcEditBillTotal()" class="edit-m-new w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-indigo-600 outline-none">
+                                </div>
+                            </div>
                         </div>
-                        <div>
-                            <label class="text-[9px] text-slate-400 font-semibold ml-1">Số mới</label>
-                            <input type="number" id="edit-e-new" value="${e.new}" oninput="recalcEditBillTotal()" class="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-indigo-600 outline-none">
-                        </div>
-                    </div>
+                    `).join('')}
                 </div>
 
                 ${isMeteredWater ? `
@@ -2369,10 +2856,13 @@ window.openEditBillModal = (year, month, billId) => {
 window.recalcEditBillTotal = () => {
     const roomAmount = Number(document.getElementById('edit-room-amount')?.value) || 0;
     
-    const eOld = Number(document.getElementById('edit-e-old')?.value) || 0;
-    const eNew = Number(document.getElementById('edit-e-new')?.value) || 0;
-    const eRate = Number(document.getElementById('edit-e-old')?.getAttribute('data-rate')) || 3500;
-    const eCost = Math.max(0, eNew - eOld) * eRate;
+    let totalECost = 0;
+    document.querySelectorAll('.edit-meter-row').forEach(row => {
+        const rate = Number(row.getAttribute('data-rate')) || 3500;
+        const oldVal = Number(row.querySelector('.edit-m-old')?.value) || 0;
+        const newVal = Number(row.querySelector('.edit-m-new')?.value) || 0;
+        totalECost += Math.max(0, newVal - oldVal) * rate;
+    });
 
     let wCost = 0;
     const elFixedW = document.getElementById('edit-fixed-water');
@@ -2388,7 +2878,7 @@ window.recalcEditBillTotal = () => {
     const servicesAmount = Number(document.getElementById('edit-services-amount')?.value) || 0;
     const discount = Number(document.getElementById('edit-discount')?.value) || 0;
 
-    const rawTotal = (roomAmount + eCost + wCost + servicesAmount) - discount;
+    const rawTotal = (roomAmount + totalECost + wCost + servicesAmount) - discount;
     const total = roundThousand(rawTotal);
     const previewEl = document.getElementById('edit-total-preview');
     if (previewEl) previewEl.innerText = `${total.toLocaleString()}đ`;
@@ -2399,13 +2889,26 @@ window.saveEditedBill = async (year, month, billId) => {
     if (!bill) return;
 
     const roomAmount = Number(document.getElementById('edit-room-amount').value) || 0;
-    const eOld = Number(document.getElementById('edit-e-old').value) || 0;
-    const eNew = Number(document.getElementById('edit-e-new').value) || 0;
-    const eRate = Number(document.getElementById('edit-e-old').getAttribute('data-rate')) || 3500;
-    
-    if (eNew < eOld) return alert("Số điện mới không được nhỏ hơn số cũ!");
-    const diffE = eNew - eOld;
-    const eCost = diffE * eRate;
+    const meterRows = document.querySelectorAll('.edit-meter-row');
+
+    const updatedMeters = [];
+    let totalUsageE = 0;
+    let totalCostE = 0;
+
+    for (const row of meterRows) {
+        const rId = row.getAttribute('data-room-id');
+        const rNum = row.getAttribute('data-room-num');
+        const rate = Number(row.getAttribute('data-rate')) || 3500;
+        const oldVal = Number(row.querySelector('.edit-m-old').value) || 0;
+        const newVal = Number(row.querySelector('.edit-m-new').value) || 0;
+
+        if (newVal < oldVal) return alert(`Số điện mới của P.${rNum} không được nhỏ hơn số cũ!`);
+        const usage = newVal - oldVal;
+        const cost = usage * rate;
+        totalUsageE += usage;
+        totalCostE += cost;
+        updatedMeters.push({ roomId: rId, roomNumber: rNum, old: oldVal, new: newVal, usage, rate, cost });
+    }
 
     let updatedWater = { ...bill.water };
     const elFixedW = document.getElementById('edit-fixed-water');
@@ -2428,13 +2931,15 @@ window.saveEditedBill = async (year, month, billId) => {
     const status = document.getElementById('edit-status').value;
     const isPaid = status === 'paid';
 
-    const rawTotal = (roomAmount + eCost + (updatedWater.cost || 0) + servicesAmount) - discount;
+    const rawTotal = (roomAmount + totalCostE + (updatedWater.cost || 0) + servicesAmount) - discount;
     const totalAmount = roundThousand(rawTotal);
+
+    const firstM = updatedMeters[0] || { old: 0, new: 0, rate: 3500 };
 
     const updatedData = {
         ...bill,
         roomAmount,
-        electric: { old: eOld, new: eNew, usage: diffE, rate: eRate, cost: eCost },
+        electric: { old: firstM.old, new: firstM.new, usage: totalUsageE, rate: firstM.rate, cost: totalCostE, meters: updatedMeters },
         water: updatedWater,
         servicesAmount,
         discount,
@@ -2445,21 +2950,23 @@ window.saveEditedBill = async (year, month, billId) => {
     try {
         await update(ref(db, `bills/${year}/${month}/${billId}`), updatedData);
 
-        if (bill.roomId) {
-            const roomUpdates = {
-                lastElectric: eNew,
-                debtAmount: isPaid ? 0 : totalAmount,
-                debtMonth: isPaid ? null : month
-            };
-            if (updatedWater.type === 'm3' || !updatedWater.type) {
-                roomUpdates.lastWater = updatedWater.new;
+        for (const m of updatedMeters) {
+            if (m.roomId) {
+                const isMain = (m.roomId === bill.roomId);
+                const rUpdates = { lastElectric: m.new };
+                if (isMain) {
+                    rUpdates.debtAmount = isPaid ? 0 : totalAmount;
+                    rUpdates.debtMonth = isPaid ? null : month;
+                    if (updatedWater.type === 'm3' || !updatedWater.type) {
+                        rUpdates.lastWater = updatedWater.new;
+                    }
+                }
+                await update(ref(db, `rooms/${m.roomId}`), rUpdates);
             }
-            await update(ref(db, `rooms/${bill.roomId}`), roomUpdates);
         }
 
         alert("Cập nhật hóa đơn thành công!");
         closeModal();
-        fetchAllBills();
     } catch (e) {
         alert("Lỗi cập nhật: " + e.message);
     }
@@ -2484,13 +2991,12 @@ window.deleteBill = async (year, month, billId) => {
         }
 
         alert("Đã xóa hóa đơn thành công!");
-        fetchAllBills();
     } catch (e) {
         alert("Lỗi khi xóa hóa đơn: " + e.message);
     }
 };
 
-// --- 12. TELEGRAM & TIN NHẮN MẪU ---
+// --- 13. TELEGRAM & TIN NHẮN MẪU ---
 window.saveTelegramSettings = async () => {
     const botToken = document.getElementById('cfg-tele-token').value.trim();
     const chatId = document.getElementById('cfg-tele-chatid').value.trim();
@@ -2522,17 +3028,28 @@ window.testTelegramMessage = async () => {
 
 window.sendTelegramBroadcast = async () => {
     if (!teleConfig.botToken || !teleConfig.chatId) {
-        return alert("Vui lòng cấu hình Bot Token và Chat ID tại Tab Cài Đặt trước!");
+        return alert("Vui lòng cấu hình Bot Token và Chat ID tại Tab Quản trị → Telegram trước!");
     }
-    const dueCount = rooms.filter(r => r.status === 'occupied').length;
-    const text = `📢 BÁO CÁO NEXA HOUSE:\n- Tổng phòng đang ở: ${dueCount}\n- Kiểm tra và thu tiền phòng đúng hạn.`;
+    const occupiedCount = rooms.filter(r => r.status === 'occupied').length;
+    const debtRooms = rooms.filter(r => Number(r.debtAmount || 0) > 0 && !r.mergedInto);
+    const pendingMaint = allMaintenances.filter(m => m.status !== 'done').length;
+
+    const debtLines = debtRooms.length > 0
+        ? debtRooms.map(r => `  • P.${getClusterRoomLabel(r)} (${r.tenantName}): ${roundThousand(r.debtAmount).toLocaleString()}đ`).join('\n')
+        : '  • Không có phòng nợ cước';
+
+    const text = `📢 BÁO CÁO NHANH NEXA HOUSE:\n- Phòng đang thuê: ${occupiedCount}/${rooms.length}\n- Sự cố bảo trì chưa xong: ${pendingMaint}\n- Danh sách nợ cước:\n${debtLines}`;
     
-    await fetch(`https://api.telegram.org/bot${teleConfig.botToken}/sendMessage`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: teleConfig.chatId, text })
-    });
-    alert("Đã bắn thông báo tình trạng đến Telegram!");
+    try {
+        await fetch(`https://api.telegram.org/bot${teleConfig.botToken}/sendMessage`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ chat_id: teleConfig.chatId, text })
+        });
+        alert("Đã gửi báo cáo tình trạng đến Telegram!");
+    } catch (e) {
+        alert("Lỗi gửi Telegram: " + e.message);
+    }
 };
 
 window.saveBillTemplate = async () => {
@@ -2546,7 +3063,10 @@ window.sendTenantReminderSMS = (roomId) => {
     const r = rooms.find(room => room.id === roomId);
     if (!r) return;
 
-    const latestBill = allBills.find(b => b.roomId === roomId);
+    const targetId = r.mergedInto || roomId;
+    const targetRoom = rooms.find(room => room.id === targetId) || r;
+
+    const latestBill = allBills.find(b => b.roomId === targetId);
     if (latestBill) {
         viewBillDetailModal(latestBill.year, latestBill.month, latestBill.id, false);
         return;
@@ -2554,17 +3074,13 @@ window.sendTenantReminderSMS = (roomId) => {
 
     const currentMonth = new Date().getMonth() + 1;
     let msg = defaultBillTemplate
-        .replace('{ten}', r.tenantName || 'Bạn')
-        .replace('{phong}', r.roomNumber)
+        .replace('{ten}', targetRoom.tenantName || 'Bạn')
+        .replace('{phong}', getClusterRoomLabel(targetRoom))
         .replace('{thang}', currentMonth)
-        .replace('{tien}', roundThousand(r.debtAmount || r.basePrice || 0).toLocaleString());
+        .replace('{tien}', roundThousand(targetRoom.debtAmount || targetRoom.basePrice || 0).toLocaleString());
 
     navigator.clipboard.writeText(msg);
     alert(`Đã sao chép tin nhắn nhắc cước:\n\n${msg}`);
 };
 
 window.closeModal = () => document.getElementById('mainModal').classList.add('hidden');
-
-// --- KHỞI CHẠY TẢI DỮ LIỆU BAN ĐẦU ---
-fetchAllBills();
-
