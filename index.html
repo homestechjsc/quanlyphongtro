@@ -65,6 +65,10 @@
             </div>
             
             <div class="flex items-center gap-1.5">
+                <!-- Mở nhanh Cổng Khách Thuê -->
+                <a href="khachthuephong.html" target="_blank" title="Mở Cổng Khách Thuê" class="bg-indigo-50 text-indigo-600 hover:bg-indigo-100 w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold active:scale-95 transition-all">
+                    <i class="fa-solid fa-house-user text-sm"></i>
+                </a>
                 <!-- Nút Tạo Phiếu Thu/Chi Nhanh -->
                 <button onclick="openTransactionModal()" title="Tạo phiếu thu chi" class="bg-amber-50 text-amber-600 hover:bg-amber-100 w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold active:scale-95 transition-all">
                     <i class="fa-solid fa-money-bill-transfer text-sm"></i>
@@ -243,7 +247,7 @@
             <div id="view-settings" class="hidden space-y-4">
                 <div class="px-1">
                     <h2 class="font-extrabold text-slate-800 text-base">Trung tâm vận hành & Cài đặt</h2>
-                    <p class="text-[10px] text-slate-400 font-semibold uppercase">Sửa chữa bảo trì, sổ quỹ, đơn giá & phòng trọ</p>
+                    <p class="text-[10px] text-slate-400 font-semibold uppercase">Sửa chữa bảo trì, sổ quỹ, ngân hàng VietQR & phòng trọ</p>
                 </div>
 
                 <!-- Sub-nav chuyển đổi các mục cài đặt -->
@@ -255,6 +259,7 @@
                     <button onclick="switchSettingSubTab('services')" id="subtab-services" class="flex-1 py-2 px-1.5 rounded-xl text-slate-500 transition-all text-center whitespace-nowrap">Dịch vụ</button>
                     <button onclick="switchSettingSubTab('rooms_mgr')" id="subtab-rooms_mgr" class="flex-1 py-2 px-1.5 rounded-xl text-slate-500 transition-all text-center whitespace-nowrap">Phòng</button>
                     <button onclick="switchSettingSubTab('ledger')" id="subtab-ledger" class="flex-1 py-2 px-1.5 rounded-xl text-slate-500 transition-all text-center whitespace-nowrap">Thu/Chi</button>
+                    <button onclick="switchSettingSubTab('bank')" id="subtab-bank" class="flex-1 py-2 px-1.5 rounded-xl text-slate-500 transition-all text-center whitespace-nowrap">Ngân hàng</button>
                     <button onclick="switchSettingSubTab('telegram')" id="subtab-telegram" class="flex-1 py-2 px-1.5 rounded-xl text-slate-500 transition-all text-center whitespace-nowrap">Telegram</button>
                     <button onclick="switchSettingSubTab('template')" id="subtab-template" class="flex-1 py-2 px-1.5 rounded-xl text-slate-500 transition-all text-center whitespace-nowrap">Mẫu tin</button>
                 </div>
@@ -321,24 +326,75 @@
                     <div id="transactionsList" class="space-y-2"></div>
                 </div>
 
-                <!-- Section 4: Cấu hình Telegram Notification -->
+                <!-- Section 4: Cấu hình Ngân hàng & Mã VietQR -->
+                <div id="setting-sec-bank" class="hidden space-y-3">
+                    <div class="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-qrcode text-indigo-600 text-xl"></i>
+                            <div>
+                                <h4 class="font-extrabold text-xs text-slate-800">Tài khoản nhận tiền & VietQR động</h4>
+                                <p class="text-[9px] text-slate-400 font-medium">Tự động chèn mã QR đúng số tiền & nội dung vào phiếu thu</p>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2 pt-2">
+                            <div class="space-y-1">
+                                <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Ngân hàng thụ hưởng</label>
+                                <input type="text" id="cfg-bank-id" list="vietqrBankList" placeholder="VD: MBBank, Vietcombank, ACB, Techcombank, BIDV, TPBank..." class="w-full p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs font-semibold outline-none">
+                                <datalist id="vietqrBankList">
+                                    <option value="MBBank">MBBank (Quân Đội)</option>
+                                    <option value="Vietcombank">Vietcombank (VCB)</option>
+                                    <option value="Techcombank">Techcombank (TCB)</option>
+                                    <option value="ACB">ACB (Á Châu)</option>
+                                    <option value="BIDV">BIDV</option>
+                                    <option value="VietinBank">VietinBank</option>
+                                    <option value="TPBank">TPBank</option>
+                                    <option value="VPBank">VPBank</option>
+                                    <option value="Agribank">Agribank</option>
+                                    <option value="Sacombank">Sacombank</option>
+                                    <option value="VIB">VIB</option>
+                                    <option value="HDBank">HDBank</option>
+                                    <option value="OCB">OCB</option>
+                                </datalist>
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Số tài khoản nhận tiền</label>
+                                <input type="text" id="cfg-bank-account" placeholder="Nhập số tài khoản ngân hàng" class="w-full p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs font-semibold outline-none">
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Tên chủ tài khoản (Không dấu)</label>
+                                <input type="text" id="cfg-bank-name" placeholder="VD: TRAN VAN BAO" class="w-full p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs font-semibold uppercase outline-none">
+                            </div>
+                        </div>
+
+                        <button onclick="saveBankSettings()" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs uppercase shadow-sm transition-all">
+                            <i class="fa-solid fa-floppy-disk mr-1.5"></i>Lưu cấu hình VietQR
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Section 5: Cấu hình Telegram Notification -->
                 <div id="setting-sec-telegram" class="hidden space-y-3">
                     <div class="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
                         <div class="flex items-center gap-2">
                             <i class="fa-brands fa-telegram text-sky-500 text-xl"></i>
                             <div>
                                 <h4 class="font-extrabold text-xs text-slate-800">Thông báo qua Telegram Bot</h4>
-                                <p class="text-[9px] text-slate-400 font-medium">Nhận cảnh báo hạn đóng tiền phòng & bảo trì tự động</p>
+                                <p class="text-[9px] text-slate-400 font-medium">Nhận cảnh báo quản trị & kết nối 1 chạm cho khách thuê</p>
                             </div>
                         </div>
 
                         <div class="space-y-2 pt-2">
                             <div class="space-y-1">
+                                <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Username của Bot (Không có @)</label>
+                                <input type="text" id="cfg-tele-username" placeholder="NexaHouse_Bot" class="w-full p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs font-semibold outline-none">
+                            </div>
+                            <div class="space-y-1">
                                 <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Telegram Bot Token</label>
                                 <input type="text" id="cfg-tele-token" placeholder="Ví dụ: 612345678:AAFn..." class="w-full p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs font-semibold outline-none">
                             </div>
                             <div class="space-y-1">
-                                <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Telegram Chat ID</label>
+                                <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Telegram Chat ID Quản Lý</label>
                                 <input type="text" id="cfg-tele-chatid" placeholder="Ví dụ: -1001234567 hoặc 98765432" class="w-full p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs font-semibold outline-none">
                             </div>
                         </div>
@@ -350,7 +406,7 @@
                     </div>
                 </div>
 
-                <!-- Section 5: Cấu hình Mẫu tin nhắn -->
+                <!-- Section 6: Cấu hình Mẫu tin nhắn -->
                 <div id="setting-sec-template" class="hidden space-y-3">
                     <div class="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
                         <h4 class="font-extrabold text-xs text-slate-800">Mẫu tin nhắn gửi khách (Zalo / SMS)</h4>
