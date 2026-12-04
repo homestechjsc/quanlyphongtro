@@ -119,7 +119,7 @@
                                 <p id="cardCheckIn" class="font-bold mt-0.5">--/--/----</p>
                             </div>
                             <div>
-                                <p class="text-[9px] text-indigo-200 uppercase">Kỳ đóng tiếp</p>
+                                <p class="text-[9px] text-indigo-200 uppercase">Hạn đóng tiền</p>
                                 <p id="cardNextPay" class="font-extrabold text-emerald-300 mt-0.5">--/--/----</p>
                             </div>
                         </div>
@@ -144,7 +144,7 @@
                 <div id="tview-bills" class="hidden space-y-3">
                     <div class="px-1">
                         <h2 class="font-extrabold text-slate-800 text-base">Hóa đơn & Phiếu thu</h2>
-                        <p class="text-[10px] text-slate-400 font-semibold uppercase">Xem chi tiết tiền điện nước & tải phiếu thu</p>
+                        <p class="text-[10px] text-slate-400 font-semibold uppercase">Chốt sổ cuối tháng • Đóng tiền từ ngày 01 - 05 tháng sau</p>
                     </div>
                     <div id="tenantBillsList" class="space-y-3"></div>
                 </div>
@@ -276,6 +276,44 @@
             return Math.max(0, Math.round((Number(amount) || 0) / 1000) * 1000);
         }
 
+        // Tính chu kỳ chốt sổ cuối tháng & hạn đóng tiền từ ngày 01 - 05 tháng tiếp theo
+        function getBillingCycleInfo() {
+            const now = new Date();
+            const day = now.getDate();
+            const month = now.getMonth() + 1;
+            const year = now.getFullYear();
+            const lastDayOfCurrentMonth = new Date(year, month, 0).getDate();
+            const pad = (n) => String(n).padStart(2, '0');
+
+            // Đang trong khung giờ đóng tiền (ngày 01 đến ngày 05 đầu tháng)
+            if (day <= 5) {
+                const prevMonth = month === 1 ? 12 : month - 1;
+                const prevYear = month === 1 ? year - 1 : year;
+                return {
+                    isPaymentWindow: true,
+                    isClosingSoon: false,
+                    daysLeftToPay: 5 - day,
+                    billForMonth: `${pad(prevMonth)}/${prevYear}`,
+                    payWindowLabel: `01 - 05/${pad(month)}/${year}`,
+                    closingDateLabel: `${lastDayOfCurrentMonth}/${pad(month)}/${year}`
+                };
+            }
+
+            // Đã qua ngày 05: tính kỳ chốt sổ cuối tháng hiện tại & hạn đóng 01-05 tháng kế tiếp
+            const nextMonth = month === 12 ? 1 : month + 1;
+            const nextYear = month === 12 ? year + 1 : year;
+            const daysToClose = lastDayOfCurrentMonth - day;
+
+            return {
+                isPaymentWindow: false,
+                isClosingSoon: daysToClose <= 3,
+                daysToClose,
+                billForMonth: `${pad(month)}/${year}`,
+                payWindowLabel: `01 - 05/${pad(nextMonth)}/${nextYear}`,
+                closingDateLabel: `${lastDayOfCurrentMonth}/${pad(month)}/${year}`
+            };
+        }
+
         function getClusterForRoom(room) {
             if (!room) return [];
             const mainId = room.mergedInto || room.id;
@@ -387,6 +425,7 @@
             const clusterLabel = cluster.map(rm => rm.roomNumber).join(' + ');
             const totalBasePrice = cluster.reduce((sum, rm) => sum + Number(rm.basePrice || 0), 0);
             const totalDeposit = cluster.reduce((sum, rm) => sum + Number(rm.depositAmount || 0), 0);
+            const cycleInfo = getBillingCycleInfo();
 
             document.getElementById('headerRoomBadge').innerText = `P.${clusterLabel}`;
             document.getElementById('headerTenantName').innerText = mainRoom.tenantName || 'Khách thuê';
@@ -396,7 +435,7 @@
             document.getElementById('cardBasePrice').innerText = `${totalBasePrice.toLocaleString()}đ`;
             document.getElementById('cardDeposit').innerText = `${totalDeposit.toLocaleString()}đ`;
             document.getElementById('cardCheckIn').innerText = mainRoom.checkInDate || '--/--/----';
-            document.getElementById('cardNextPay').innerText = mainRoom.nextPaymentDate || 'Chưa cập nhật';
+            document.getElementById('cardNextPay').innerText = cycleInfo.payWindowLabel;
 
             const waterRate = Number(mainRoom.waterRate || 15000);
             const wType = mainRoom.waterCalcType || 'm3';
@@ -494,7 +533,9 @@
             const container = document.getElementById('paymentAlertBanner');
             const dot = document.getElementById('unpaidBadgeDot');
             const unpaidBills = bills.filter(b => b.status !== 'paid');
+            const cycle = getBillingCycleInfo();
 
+            // 1. Có hóa đơn chưa thanh toán -> Cảnh báo đỏ ưu tiên cao nhất
             if (unpaidBills.length > 0) {
                 dot.classList.remove('hidden');
                 const totalUnpaid = unpaidBills.reduce((sum, b) => sum + roundThousand(b.totalAmount), 0);
@@ -505,7 +546,7 @@
                                 <i class="fa-solid fa-bell"></i>
                             </div>
                             <div>
-                                <span class="text-[10px] font-black uppercase text-rose-600 block">Thông báo cước chưa thanh toán</span>
+                                <span class="text-[10px] font-black uppercase text-rose-600 block">Hóa đơn chưa thanh toán (Hạn 01 - 05)</span>
                                 <p class="text-xs font-bold text-slate-800 mt-0.5">Bạn có <span class="text-rose-600 font-black">${unpaidBills.length} hóa đơn</span> tổng <span class="text-rose-600 font-black">${totalUnpaid.toLocaleString()}đ</span></p>
                             </div>
                         </div>
@@ -519,37 +560,47 @@
 
             dot.classList.add('hidden');
 
-            if (room.nextPaymentDate) {
-                const today = new Date();
-                today.setHours(0, 0, 0, 0);
-                const nextDate = new Date(room.nextPaymentDate);
-                const diffDays = Math.ceil((nextDate - today) / (1000 * 60 * 60 * 24));
-
-                if (diffDays <= 5) {
-                    const isOverdue = diffDays < 0;
-                    container.innerHTML = `
-                        <div class="bg-amber-50 border border-amber-200 p-3.5 rounded-3xl flex items-center gap-3">
-                            <div class="w-9 h-9 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0">
-                                <i class="fa-solid fa-clock"></i>
-                            </div>
-                            <div>
-                                <span class="text-[10px] font-black uppercase text-amber-700 block">${isOverdue ? 'Đã đến kỳ thanh toán mới' : `Sắp đến hạn đóng tiền (Còn ${diffDays} ngày)`}</span>
-                                <p class="text-[11px] font-semibold text-slate-600">Kỳ thanh toán tiếp theo: <strong class="text-slate-800">${room.nextPaymentDate}</strong></p>
-                            </div>
+            // 2. Đang trong kỳ đóng tiền từ ngày 01 - 05 đầu tháng
+            if (cycle.isPaymentWindow) {
+                container.innerHTML = `
+                    <div class="bg-amber-50 border border-amber-200 p-3.5 rounded-3xl flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-calendar-check"></i>
                         </div>
-                    `;
-                    return;
-                }
+                        <div>
+                            <span class="text-[10px] font-black uppercase text-amber-700 block">Kỳ đóng tiền tháng ${cycle.billForMonth} (${cycle.payWindowLabel})</span>
+                            <p class="text-[11px] font-medium text-slate-600">Vui lòng kiểm tra hóa đơn chốt cuối tháng và thanh toán trước hết ngày 05.</p>
+                        </div>
+                    </div>
+                `;
+                return;
             }
 
+            // 3. Những ngày cuối tháng (từ 28 đến cuối tháng): Nhắc sắp chốt sổ
+            if (cycle.isClosingSoon) {
+                container.innerHTML = `
+                    <div class="bg-indigo-50 border border-indigo-200 p-3.5 rounded-3xl flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-gauge"></i>
+                        </div>
+                        <div>
+                            <span class="text-[10px] font-black uppercase text-indigo-700 block">Sắp chốt sổ cuối tháng (${cycle.closingDateLabel})</span>
+                            <p class="text-[11px] font-medium text-slate-600">Hóa đơn sẽ được chốt vào cuối tháng và đóng từ <strong class="text-slate-800">${cycle.payWindowLabel}</strong>.</p>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            // 4. Các ngày còn lại trong tháng
             container.innerHTML = `
                 <div class="bg-emerald-50/80 border border-emerald-200/80 p-3.5 rounded-3xl flex items-center gap-3">
                     <div class="w-9 h-9 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shrink-0">
                         <i class="fa-solid fa-circle-check"></i>
                     </div>
                     <div>
-                        <span class="text-[10px] font-black uppercase text-emerald-700 block">Trạng thái thanh toán tốt</span>
-                        <p class="text-[11px] font-medium text-slate-600">Bạn đã hoàn tất các hóa đơn tiền phòng hiện tại.</p>
+                        <span class="text-[10px] font-black uppercase text-emerald-700 block">Đã hoàn tất cước kỳ trước</span>
+                        <p class="text-[11px] font-medium text-slate-600">Kỳ chốt sổ tiếp theo: <strong class="text-slate-800">${cycle.closingDateLabel}</strong> (Đóng từ ${cycle.payWindowLabel}).</p>
                     </div>
                 </div>
             `;
