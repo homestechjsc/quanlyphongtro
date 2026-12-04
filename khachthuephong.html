@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NEXA HOUSE - Cổng Thông Tin Khách Thuê</title>
+
+    <meta name="theme-color" content="#4f46e5">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="icon" type="image/svg+xml" href="./logo.svg">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Thư viện xuất ảnh phiếu thu -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html-to-image/1.11.11/html-to-image.min.js"></script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .safe-area-bottom { padding-bottom: calc(env(safe-area-inset-bottom) + 0.75rem); }
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased min-h-screen flex justify-center">
+
+    <div class="w-full max-w-lg min-h-screen bg-slate-50 flex flex-col shadow-2xl relative">
+
+        <!-- MÀN HÌNH 1: ĐĂNG NHẬP TRA CỨU PHÒNG -->
+        <div id="loginScreen" class="flex-1 flex flex-col justify-center p-6 space-y-6">
+            <div class="text-center space-y-2">
+                <div class="w-16 h-16 bg-indigo-600 text-white rounded-3xl mx-auto flex items-center justify-center shadow-xl shadow-indigo-200 text-2xl font-black">
+                    <i class="fa-solid fa-house-user"></i>
+                </div>
+                <h1 class="text-xl font-black text-slate-800 tracking-tight uppercase">NEXA HOUSE</h1>
+                <p class="text-xs font-semibold text-slate-400">Cổng thông tin dành cho Cư dân & Khách thuê</p>
+            </div>
+
+            <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-200/80 space-y-4">
+                <div class="space-y-1">
+                    <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Chọn phòng của bạn</label>
+                    <select id="loginRoomSelect" class="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold text-slate-700 outline-none focus:border-indigo-500">
+                        <option value="">-- Đang tải danh sách phòng... --</option>
+                    </select>
+                </div>
+
+                <div class="space-y-1">
+                    <label class="text-[10px] font-extrabold text-slate-500 uppercase ml-1">Xác thực (4 số cuối SĐT hoặc CCCD)</label>
+                    <input type="password" inputmode="numeric" maxlength="4" id="loginPinInput" placeholder="••••"
+                        class="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-center text-lg font-black tracking-[0.5em] text-indigo-600 outline-none focus:border-indigo-500">
+                </div>
+
+                <button onclick="handleTenantLogin()" class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-2xl font-black text-xs uppercase shadow-lg shadow-indigo-100 transition-all">
+                    <i class="fa-solid fa-right-to-bracket mr-1.5"></i> Truy cập thông tin phòng
+                </button>
+            </div>
+
+            <p class="text-[11px] text-center text-slate-400 px-4">
+                Nếu quên thông tin xác thực, vui lòng liên hệ trực tiếp Quản lý tòa nhà để được hỗ trợ.
+            </p>
+        </div>
+
+        <!-- MÀN HÌNH 2: GIAO DIỆN CHÍNH CỦA KHÁCH THUÊ -->
+        <div id="portalScreen" class="hidden flex-1 flex flex-col">
+
+            <!-- HEADER -->
+            <header class="bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 py-3 sticky top-0 z-30 flex justify-between items-center">
+                <div class="flex items-center gap-2.5">
+                    <div class="px-2.5 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-xs shadow-md shadow-indigo-100" id="headerRoomBadge">
+                        P.--
+                    </div>
+                    <div>
+                        <h1 class="font-black text-slate-800 text-sm leading-tight" id="headerTenantName">Khách thuê</h1>
+                        <p class="text-[10px] font-bold text-indigo-600 uppercase tracking-wider" id="headerZoneName">NEXA HOUSE</p>
+                    </div>
+                </div>
+
+                <button onclick="tenantLogout()" title="Đổi phòng / Đăng xuất" class="bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 px-3 py-2 rounded-xl text-[10px] font-bold uppercase transition-all flex items-center gap-1">
+                    <i class="fa-solid fa-arrow-right-from-bracket"></i> Thoát
+                </button>
+            </header>
+
+            <!-- NỘI DUNG TABS -->
+            <main class="flex-1 p-4 pb-28 space-y-4">
+
+                <!-- TAB 1: TỔNG QUAN PHÒNG & CẢNH BÁO -->
+                <div id="tview-home" class="space-y-4">
+                    <div id="paymentAlertBanner"></div>
+
+                    <div class="bg-gradient-to-br from-indigo-700 via-indigo-600 to-blue-600 rounded-3xl p-5 text-white shadow-xl shadow-indigo-100 space-y-4">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-200" id="cardPriceTitle">Giá thuê hàng tháng</span>
+                                <h2 id="cardBasePrice" class="text-2xl font-black mt-0.5">0đ</h2>
+                            </div>
+                            <span class="bg-white/20 backdrop-blur-sm px-2.5 py-1 rounded-full text-[9px] font-extrabold uppercase">
+                                Đang lưu trú
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-2 pt-3 border-t border-white/15 text-xs">
+                            <div>
+                                <p class="text-[9px] text-indigo-200 uppercase">Tiền cọc</p>
+                                <p id="cardDeposit" class="font-extrabold text-amber-300 mt-0.5">0đ</p>
+                            </div>
+                            <div>
+                                <p class="text-[9px] text-indigo-200 uppercase">Ngày vào ở</p>
+                                <p id="cardCheckIn" class="font-bold mt-0.5">--/--/----</p>
+                            </div>
+                            <div>
+                                <p class="text-[9px] text-indigo-200 uppercase">Kỳ đóng tiếp</p>
+                                <p id="cardNextPay" class="font-extrabold text-emerald-300 mt-0.5">--/--/----</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-2.5">
+                        <h3 class="text-xs font-extrabold uppercase text-slate-700 flex items-center gap-1.5">
+                            <i class="fa-solid fa-gauge-high text-indigo-600"></i> Chỉ số & Đơn giá áp dụng
+                        </h3>
+                        <div id="metersSummaryGrid" class="grid grid-cols-2 gap-2.5 text-xs"></div>
+                    </div>
+
+                    <div class="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-2.5">
+                        <h3 class="text-xs font-extrabold uppercase text-slate-700 flex items-center gap-1.5">
+                            <i class="fa-solid fa-users text-indigo-600"></i> Thành viên đăng ký lưu trú
+                        </h3>
+                        <div id="roomMembersList" class="space-y-2"></div>
+                    </div>
+                </div>
+
+                <!-- TAB 2: HÓA ĐƠN TIỀN PHÒNG -->
+                <div id="tview-bills" class="hidden space-y-3">
+                    <div class="px-1">
+                        <h2 class="font-extrabold text-slate-800 text-base">Hóa đơn & Phiếu thu</h2>
+                        <p class="text-[10px] text-slate-400 font-semibold uppercase">Xem chi tiết tiền điện nước & tải phiếu thu</p>
+                    </div>
+                    <div id="tenantBillsList" class="space-y-3"></div>
+                </div>
+
+                <!-- TAB 3: BÁO BẢO TRÌ / SỬA CHỮA -->
+                <div id="tview-maintenance" class="hidden space-y-4">
+                    <div class="px-1">
+                        <h2 class="font-extrabold text-slate-800 text-base">Yêu cầu Bảo trì & Sửa chữa</h2>
+                        <p class="text-[10px] text-slate-400 font-semibold uppercase">Gửi sự cố trực tiếp đến bộ phận kỹ thuật</p>
+                    </div>
+
+                    <form onsubmit="event.preventDefault(); submitMaintenanceRequest();" class="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
+                        <div class="grid grid-cols-2 gap-2">
+                            <div class="space-y-1">
+                                <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Hạng mục sự cố</label>
+                                <select id="mCategory" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none">
+                                    <option value="Điện / Bóng đèn / Ổ cắm">Điện / Bóng đèn</option>
+                                    <option value="Nước / Vòi sen / Bồn cầu">Nước / Vệ sinh</option>
+                                    <option value="Máy lạnh / Máy giặt / Nóng lạnh">Thiết bị điện lạnh</option>
+                                    <option value="Khóa cửa / Cửa sổ">Khóa cửa / Cửa</option>
+                                    <option value="Mạng WiFi / Internet">Mạng WiFi</option>
+                                    <option value="Khác">Sự cố khác</option>
+                                </select>
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Mức độ ưu tiên</label>
+                                <select id="mPriority" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none">
+                                    <option value="Bình thường">Bình thường</option>
+                                    <option value="Gấp (Cần xử lý sớm)">Gấp (Cần xử lý sớm)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1">
+                            <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Mô tả chi tiết tình trạng (*)</label>
+                            <textarea id="mDescription" rows="3" required placeholder="Ví dụ: Phòng 102 bị rò rỉ vòi nước, bóng đèn nhà tắm không sáng..."
+                                class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none focus:border-indigo-500"></textarea>
+                        </div>
+
+                        <div class="space-y-1">
+                            <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Ảnh chụp hiện trạng (nếu có)</label>
+                            <div class="bg-slate-50 p-3 rounded-xl border border-dashed border-slate-300 text-center">
+                                <input type="file" accept="image/*" id="mPhotoInput" class="hidden" onchange="handleMaintenancePhoto(this, 'mPhotoBase64', 'mPhotoPreview')">
+                                <input type="hidden" id="mPhotoBase64" value="">
+                                <label for="mPhotoInput" class="cursor-pointer flex items-center justify-center gap-2 text-xs font-bold text-indigo-600">
+                                    <i class="fa-solid fa-camera"></i> Chọn hoặc chụp ảnh sự cố
+                                </label>
+                                <img id="mPhotoPreview" src="" class="hidden max-h-36 mx-auto mt-2 rounded-xl border border-slate-200 object-cover">
+                            </div>
+                        </div>
+
+                        <button type="submit" id="btnSubmitMaint" class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-2xl font-black text-xs uppercase shadow-md transition-all">
+                            <i class="fa-solid fa-paper-plane mr-1.5"></i> Gửi yêu cầu sửa chữa
+                        </button>
+                    </form>
+
+                    <div class="space-y-2">
+                        <h3 class="text-xs font-extrabold uppercase text-slate-600 px-1">Lịch sử yêu cầu của phòng</h3>
+                        <div id="maintenanceHistoryList" class="space-y-2.5"></div>
+                    </div>
+                </div>
+
+            </main>
+
+            <!-- THANH ĐIỀU HƯỚNG DƯỚI -->
+            <nav class="fixed bottom-0 max-w-lg w-full bg-white/95 backdrop-blur-lg border-t border-slate-200/80 px-2 py-2 safe-area-bottom z-40 flex justify-around items-center shadow-lg">
+                <button onclick="switchTenantTab('home')" id="tnav-home" class="tnav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-indigo-600 transition-all">
+                    <i class="fa-solid fa-house text-base"></i>
+                    <span class="text-[10px] font-bold">Phòng ở</span>
+                </button>
+                <button onclick="switchTenantTab('bills')" id="tnav-bills" class="tnav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-slate-400 transition-all relative">
+                    <i class="fa-solid fa-file-invoice-dollar text-base"></i>
+                    <span class="text-[10px] font-bold">Hóa đơn</span>
+                    <span id="unpaidBadgeDot" class="hidden absolute top-1 right-8 w-2 h-2 rounded-full bg-rose-500"></span>
+                </button>
+                <button onclick="switchTenantTab('maintenance')" id="tnav-maintenance" class="tnav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-slate-400 transition-all">
+                    <i class="fa-solid fa-screwdriver-wrench text-base"></i>
+                    <span class="text-[10px] font-bold">Báo sửa chữa</span>
+                </button>
+            </nav>
+        </div>
+
+        <!-- MODAL DÙNG CHUNG -->
+        <div id="tenantModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div class="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl overflow-y-auto max-h-[88vh]">
+                <div id="tenantModalContent"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getDatabase, ref, onValue, push, update, remove } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyD0fDuyWWC51ih0qfl3QBAFJY6NOC-5hTA",
+            authDomain: "quanlyphongtro-4bef6.firebaseapp.com",
+            databaseURL: "https://quanlyphongtro-4bef6-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "quanlyphongtro-4bef6",
+            storageBucket: "quanlyphongtro-4bef6.firebasestorage.app",
+            messagingSenderId: "484406201867",
+            appId: "1:484406201867:web:2abef5338a77487776010e",
+            measurementId: "G-SJZ1SE8JF5"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+
+        let allRooms = [];
+        let allBillsData = null;
+        let allMaintData = null;
+        let roomBills = [];
+        let roomMaintenances = [];
+        let teleConfig = { botToken: "", chatId: "" };
+        let currentRoomId = localStorage.getItem('nexa_tenant_room_id') || null;
+
+        function roundThousand(amount) {
+            return Math.max(0, Math.round((Number(amount) || 0) / 1000) * 1000);
+        }
+
+        function getClusterForRoom(room) {
+            if (!room) return [];
+            const mainId = room.mergedInto || room.id;
+            const mainRoom = allRooms.find(r => r.id === mainId) || room;
+            const subs = allRooms.filter(r => r.mergedInto === mainRoom.id);
+            return [mainRoom, ...subs];
+        }
+
+        onValue(ref(db, 'system_settings/tele'), (snap) => {
+            if (snap.exists()) teleConfig = snap.val();
+        });
+
+        onValue(ref(db, 'bills'), (snapshot) => {
+            allBillsData = snapshot.val();
+            syncCurrentRoomSubData();
+        });
+
+        onValue(ref(db, 'maintenance_requests'), (snapshot) => {
+            allMaintData = snapshot.val();
+            syncCurrentRoomSubData();
+        });
+
+        onValue(ref(db, 'rooms'), (snapshot) => {
+            const data = snapshot.val();
+            allRooms = [];
+            if (data) {
+                Object.keys(data).forEach(key => {
+                    if (data[key].status === 'occupied') {
+                        allRooms.push({ id: key, ...data[key] });
+                    }
+                });
+                allRooms.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true }));
+            }
+
+            populateRoomDropdown();
+
+            if (currentRoomId) {
+                const activeRoom = allRooms.find(r => r.id === currentRoomId);
+                if (activeRoom) {
+                    showPortal(activeRoom);
+                } else {
+                    tenantLogout();
+                }
+            }
+        });
+
+        function populateRoomDropdown() {
+            const select = document.getElementById('loginRoomSelect');
+            if (!select) return;
+            const prevSelected = select.value;
+            const urlRoom = new URLSearchParams(window.location.search).get('room');
+
+            select.innerHTML = `<option value="">-- Chọn số phòng của bạn --</option>` +
+                allRooms.map(r => `<option value="${r.id}" ${(prevSelected === r.id || (!prevSelected && urlRoom === r.roomNumber)) ? 'selected' : ''}>Phòng ${r.roomNumber} (${r.zone || 'Khu trọ'})</option>`).join('');
+        }
+
+        window.handleTenantLogin = () => {
+            const roomId = document.getElementById('loginRoomSelect').value;
+            const pin = document.getElementById('loginPinInput').value.trim();
+
+            if (!roomId) return alert("Vui lòng chọn số phòng!");
+            if (pin.length < 4) return alert("Vui lòng nhập đủ 4 số cuối SĐT hoặc CCCD!");
+
+            const room = allRooms.find(r => r.id === roomId);
+            if (!room) return alert("Không tìm thấy thông tin phòng!");
+
+            const cluster = getClusterForRoom(room);
+            let allMembers = [];
+            cluster.forEach(rm => {
+                if (Array.isArray(rm.members) && rm.members.length > 0) {
+                    allMembers.push(...rm.members);
+                } else {
+                    allMembers.push({ phone: rm.tenantPhone || '', cccd: rm.tenantCCCD || '' });
+                }
+            });
+
+            const isValid = allMembers.some(m => {
+                const phoneClean = (m.phone || '').replace(/\D/g, '');
+                const cccdClean = (m.cccd || '').replace(/\D/g, '');
+                return (phoneClean.length >= 4 && phoneClean.slice(-4) === pin) ||
+                       (cccdClean.length >= 4 && cccdClean.slice(-4) === pin);
+            });
+
+            if (!isValid) {
+                return alert("Mã xác thực không khớp với SĐT hoặc CCCD đã đăng ký của phòng này!");
+            }
+
+            currentRoomId = roomId;
+            localStorage.setItem('nexa_tenant_room_id', roomId);
+            showPortal(room);
+        };
+
+        window.tenantLogout = () => {
+            currentRoomId = null;
+            roomBills = [];
+            roomMaintenances = [];
+            localStorage.removeItem('nexa_tenant_room_id');
+            document.getElementById('portalScreen').classList.add('hidden');
+            document.getElementById('loginScreen').classList.remove('hidden');
+            document.getElementById('loginPinInput').value = '';
+        };
+
+        function showPortal(room) {
+            document.getElementById('loginScreen').classList.add('hidden');
+            document.getElementById('portalScreen').classList.remove('hidden');
+
+            const cluster = getClusterForRoom(room);
+            const mainRoom = cluster[0];
+            const clusterLabel = cluster.map(rm => rm.roomNumber).join(' + ');
+            const totalBasePrice = cluster.reduce((sum, rm) => sum + Number(rm.basePrice || 0), 0);
+            const totalDeposit = cluster.reduce((sum, rm) => sum + Number(rm.depositAmount || 0), 0);
+
+            document.getElementById('headerRoomBadge').innerText = `P.${clusterLabel}`;
+            document.getElementById('headerTenantName').innerText = mainRoom.tenantName || 'Khách thuê';
+            document.getElementById('headerZoneName').innerText = `${mainRoom.zone || 'NEXA HOUSE'}`;
+
+            document.getElementById('cardPriceTitle').innerText = cluster.length > 1 ? `Tổng giá thuê (${cluster.length} phòng gộp)` : `Giá thuê hàng tháng`;
+            document.getElementById('cardBasePrice').innerText = `${totalBasePrice.toLocaleString()}đ`;
+            document.getElementById('cardDeposit').innerText = `${totalDeposit.toLocaleString()}đ`;
+            document.getElementById('cardCheckIn').innerText = mainRoom.checkInDate || '--/--/----';
+            document.getElementById('cardNextPay').innerText = mainRoom.nextPaymentDate || 'Chưa cập nhật';
+
+            const waterRate = Number(mainRoom.waterRate || 15000);
+            const wType = mainRoom.waterCalcType || 'm3';
+            let wUnit = 'đ/m³';
+            if (wType === 'person') wUnit = 'đ/người/tháng';
+            else if (wType === 'room') wUnit = 'đ/phòng/tháng';
+
+            const metersGrid = document.getElementById('metersSummaryGrid');
+            metersGrid.innerHTML = cluster.map(rm => `
+                <div class="bg-amber-50/70 border border-amber-100 p-3 rounded-2xl">
+                    <span class="text-[9px] font-bold text-amber-700 uppercase block">Điện P.${rm.roomNumber} (Chốt gần nhất)</span>
+                    <span class="text-sm font-black text-slate-800 block mt-0.5">${Number(rm.lastElectric || 0)} kWh</span>
+                    <span class="text-[10px] font-semibold text-slate-500">${Number(rm.electricRate || 3500).toLocaleString()}đ/kWh</span>
+                </div>
+            `).join('') + `
+                <div class="bg-blue-50/70 border border-blue-100 p-3 rounded-2xl">
+                    <span class="text-[9px] font-bold text-blue-700 uppercase block">Nước (Chốt gần nhất)</span>
+                    <span class="text-sm font-black text-slate-800 block mt-0.5">${wType === 'm3' ? `${Number(mainRoom.lastWater || 0)} m³` : 'Khoán cố định'}</span>
+                    <span class="text-[10px] font-semibold text-slate-500">${waterRate.toLocaleString()}${wUnit}</span>
+                </div>
+            `;
+
+            let members = [];
+            cluster.forEach(rm => {
+                const rmMembers = Array.isArray(rm.members) && rm.members.length > 0
+                    ? rm.members
+                    : [{ name: rm.tenantName, phone: rm.tenantPhone, isTamTru: false }];
+                rmMembers.forEach(m => members.push({ ...m, roomNum: rm.roomNumber }));
+            });
+
+            document.getElementById('roomMembersList').innerHTML = members.map((m, i) => {
+                const isTT = m.isTamTru === true || m.isTamTru === "true";
+                return `
+                    <div class="flex items-center justify-between p-2.5 bg-slate-50 rounded-2xl border border-slate-100 text-xs">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-7 h-7 rounded-full ${i === 0 ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-600'} flex items-center justify-center font-bold text-[10px]">
+                                ${i + 1}
+                            </span>
+                            <div>
+                                <p class="font-bold text-slate-800">${m.name || '---'} ${cluster.length > 1 ? `<span class="text-[9px] text-indigo-600 font-extrabold">(P.${m.roomNum})</span>` : ''}</p>
+                                <p class="text-[10px] text-slate-400">${m.license ? `Xe: ${m.license}` : (i === 0 ? 'Đại diện hợp đồng' : 'Thành viên ở cùng')}</p>
+                            </div>
+                        </div>
+                        <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-md ${isTT ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+                            ${isTT ? 'Đã tạm trú' : 'Chờ tạm trú'}
+                        </span>
+                    </div>
+                `;
+            }).join('');
+
+            syncCurrentRoomSubData();
+        }
+
+        function syncCurrentRoomSubData() {
+            if (!currentRoomId) return;
+            const room = allRooms.find(r => r.id === currentRoomId);
+            if (!room) return;
+
+            const cluster = getClusterForRoom(room);
+            const clusterIds = cluster.map(rm => rm.id);
+            const mainRoom = cluster[0];
+
+            roomBills = [];
+            if (allBillsData) {
+                Object.keys(allBillsData).forEach(year => {
+                    Object.keys(allBillsData[year]).forEach(month => {
+                        Object.keys(allBillsData[year][month]).forEach(id => {
+                            const bill = allBillsData[year][month][id];
+                            const matchId = clusterIds.includes(bill.roomId) || (Array.isArray(bill.mergedRoomIds) && bill.mergedRoomIds.some(mid => clusterIds.includes(mid)));
+                            if (matchId || bill.roomNumber === room.roomNumber) {
+                                roomBills.push({ id, ...bill });
+                            }
+                        });
+                    });
+                });
+                roomBills.sort((a, b) => b.timestamp - a.timestamp);
+            }
+
+            roomMaintenances = [];
+            if (allMaintData) {
+                Object.keys(allMaintData).forEach(key => {
+                    if (clusterIds.includes(allMaintData[key].roomId)) {
+                        roomMaintenances.push({ id: key, ...allMaintData[key] });
+                    }
+                });
+                roomMaintenances.sort((a, b) => b.timestamp - a.timestamp);
+            }
+
+            renderPaymentAlerts(mainRoom, roomBills);
+            renderTenantBills();
+            renderMaintenanceHistory();
+        }
+
+        function renderPaymentAlerts(room, bills) {
+            const container = document.getElementById('paymentAlertBanner');
+            const dot = document.getElementById('unpaidBadgeDot');
+            const unpaidBills = bills.filter(b => b.status !== 'paid');
+
+            if (unpaidBills.length > 0) {
+                dot.classList.remove('hidden');
+                const totalUnpaid = unpaidBills.reduce((sum, b) => sum + roundThousand(b.totalAmount), 0);
+                container.innerHTML = `
+                    <div class="bg-rose-50 border-2 border-rose-200 p-4 rounded-3xl flex items-center justify-between gap-3 shadow-sm">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-2xl bg-rose-500 text-white flex items-center justify-center text-base shrink-0 animate-bounce">
+                                <i class="fa-solid fa-bell"></i>
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-black uppercase text-rose-600 block">Thông báo cước chưa thanh toán</span>
+                                <p class="text-xs font-bold text-slate-800 mt-0.5">Bạn có <span class="text-rose-600 font-black">${unpaidBills.length} hóa đơn</span> tổng <span class="text-rose-600 font-black">${totalUnpaid.toLocaleString()}đ</span></p>
+                            </div>
+                        </div>
+                        <button onclick="switchTenantTab('bills')" class="bg-rose-600 text-white px-3 py-2 rounded-xl text-[10px] font-black uppercase shrink-0 shadow-sm">
+                            Xem ngay
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            dot.classList.add('hidden');
+
+            if (room.nextPaymentDate) {
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                const nextDate = new Date(room.nextPaymentDate);
+                const diffDays = Math.ceil((nextDate - today) / (1000 * 60 * 60 * 24));
+
+                if (diffDays <= 5) {
+                    const isOverdue = diffDays < 0;
+                    container.innerHTML = `
+                        <div class="bg-amber-50 border border-amber-200 p-3.5 rounded-3xl flex items-center gap-3">
+                            <div class="w-9 h-9 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                                <i class="fa-solid fa-clock"></i>
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-black uppercase text-amber-700 block">${isOverdue ? 'Đã đến kỳ thanh toán mới' : `Sắp đến hạn đóng tiền (Còn ${diffDays} ngày)`}</span>
+                                <p class="text-[11px] font-semibold text-slate-600">Kỳ thanh toán tiếp theo: <strong class="text-slate-800">${room.nextPaymentDate}</strong></p>
+                            </div>
+                        </div>
+                    `;
+                    return;
+                }
+            }
+
+            container.innerHTML = `
+                <div class="bg-emerald-50/80 border border-emerald-200/80 p-3.5 rounded-3xl flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-circle-check"></i>
+                    </div>
+                    <div>
+                        <span class="text-[10px] font-black uppercase text-emerald-700 block">Trạng thái thanh toán tốt</span>
+                        <p class="text-[11px] font-medium text-slate-600">Bạn đã hoàn tất các hóa đơn tiền phòng hiện tại.</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderTenantBills() {
+            const list = document.getElementById('tenantBillsList');
+            if (!list) return;
+
+            if (roomBills.length === 0) {
+                list.innerHTML = `
+                    <div class="bg-white p-8 rounded-3xl border border-slate-200/80 text-center space-y-2">
+                        <i class="fa-solid fa-receipt text-slate-300 text-3xl"></i>
+                        <p class="text-xs font-bold text-slate-400 uppercase">Chưa có hóa đơn nào được lập</p>
+                    </div>
+                `;
+                return;
+            }
+
+            list.innerHTML = roomBills.map(b => {
+                const isPaid = b.status === 'paid';
+                const total = roundThousand(b.totalAmount);
+                return `
+                    <div class="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <h4 class="font-black text-slate-800 text-sm">Hóa đơn Tháng ${b.month}/${b.year}</h4>
+                                <p class="text-[10px] text-slate-400 font-semibold">Phòng ${b.roomNumber} • Ngày lập: ${new Date(b.timestamp).toLocaleDateString('vi-VN')}</p>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-base font-black ${isPaid ? 'text-emerald-600' : 'text-rose-600'} block">${total.toLocaleString()}đ</span>
+                                <span class="text-[8px] font-black px-2 py-0.5 rounded-md uppercase ${isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                                    ${isPaid ? 'Đã thanh toán' : 'Chưa thanh toán'}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-1 py-2 px-3 bg-slate-50 rounded-2xl text-[10px] text-slate-500 font-semibold">
+                            <div>Phòng: <strong class="text-slate-800">${Number(b.roomAmount || 0).toLocaleString()}đ</strong></div>
+                            <div>Điện: <strong class="text-slate-800">${b.electric?.usage || 0} kWh</strong></div>
+                            <div>Nước: <strong class="text-slate-800">${Number(b.water?.cost || 0).toLocaleString()}đ</strong></div>
+                        </div>
+
+                        <button onclick="openTenantReceiptModal('${b.id}')" class="w-full py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all">
+                            <i class="fa-solid fa-file-invoice"></i> Xem chi tiết & Tải phiếu thu
+                        </button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        window.openTenantReceiptModal = (billId) => {
+            const bill = roomBills.find(b => b.id === billId);
+            if (!bill) return;
+
+            const modal = document.getElementById('tenantModal');
+            const content = document.getElementById('tenantModalContent');
+            modal.classList.remove('hidden');
+
+            const e = bill.electric || { old: 0, new: 0, usage: 0, cost: 0, rate: 0 };
+            const w = bill.water || { old: 0, new: 0, usage: 0, cost: 0, rate: 0, type: 'm3' };
+            const services = Array.isArray(bill.services) ? bill.services : [];
+            const isPaid = bill.status === 'paid';
+            const total = roundThousand(bill.totalAmount);
+
+            let waterSub = `Số cũ: ${w.old} → Số mới: ${w.new} (${Number(w.rate || 0).toLocaleString()}đ/m³)`;
+            if (w.type === 'person') waterSub = w.note || 'Tính theo đầu người';
+            else if (w.type === 'room') waterSub = w.note || 'Khoán cố định theo phòng';
+
+            const roomSubLine = (Array.isArray(bill.roomBreakdown) && bill.roomBreakdown.length > 1)
+                ? `<p class="text-[9px] text-slate-400">${bill.roomBreakdown.map(rb => `P.${rb.roomNumber}: ${Number(rb.basePrice).toLocaleString()}đ`).join(' + ')}</p>`
+                : '';
+
+            const hasMultiMeters = Array.isArray(e.meters) && e.meters.length > 1;
+            const electricSubLines = hasMultiMeters
+                ? e.meters.map(m => `<p class="text-[9px] text-slate-400">• P.${m.roomNumber}: ${m.old} → ${m.new} (${m.usage} kWh × ${Number(m.rate).toLocaleString()}đ = ${Number(m.cost).toLocaleString()}đ)</p>`).join('')
+                : `<p class="text-[9px] text-slate-400">${e.old} → ${e.new} (${Number(e.rate || 0).toLocaleString()}đ/kWh)</p>`;
+
+            content.innerHTML = `
+                <div class="space-y-3">
+                    <div id="tenantReceiptCard" class="bg-white p-5 rounded-2xl border-2 border-slate-200 space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                            <div>
+                                <h4 class="font-black text-xs text-slate-800 uppercase">NEXA HOUSE</h4>
+                                <p class="text-[9px] font-bold text-slate-400">Phiếu báo cước phòng trọ</p>
+                            </div>
+                            <span class="px-2.5 py-1 rounded-md text-[9px] font-black uppercase ${isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                                ${isPaid ? 'ĐÃ THANH TOÁN' : 'CHƯA THANH TOÁN'}
+                            </span>
+                        </div>
+
+                        <div class="text-center">
+                            <h3 class="text-base font-black uppercase text-indigo-700">PHIẾU THU TIỀN PHÒNG</h3>
+                            <p class="text-[11px] font-bold text-slate-500">Tháng ${bill.month}/${bill.year} • Phòng ${bill.roomNumber}</p>
+                        </div>
+
+                        <div class="space-y-2 text-xs">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <span class="text-slate-600">1. Tiền phòng (${bill.prepaidMonths || 1} tháng)</span>
+                                    ${roomSubLine}
+                                </div>
+                                <span class="font-bold">${Number(bill.roomAmount || 0).toLocaleString()}đ</span>
+                            </div>
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <span class="text-slate-600">2. Tiền điện (${e.usage} kWh)</span>
+                                    ${electricSubLines}
+                                </div>
+                                <span class="font-bold">${Number(e.cost || 0).toLocaleString()}đ</span>
+                            </div>
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <span class="text-slate-600">3. Tiền nước</span>
+                                    <p class="text-[9px] text-slate-400">${waterSub}</p>
+                                </div>
+                                <span class="font-bold">${Number(w.cost || 0).toLocaleString()}đ</span>
+                            </div>
+                            ${services.map((s, idx) => `
+                                <div class="flex justify-between">
+                                    <span class="text-slate-600 capitalize">${idx + 4}. ${s.name.replace(/_/g, ' ')}</span>
+                                    <span class="font-bold">${Number(s.price || 0).toLocaleString()}đ</span>
+                                </div>
+                            `).join('')}
+                            ${bill.discount > 0 ? `
+                                <div class="flex justify-between text-amber-600 font-bold">
+                                    <span>* Giảm trừ</span>
+                                    <span>-${Number(bill.discount).toLocaleString()}đ</span>
+                                </div>
+                            ` : ''}
+
+                            <div class="flex justify-between items-center pt-3 border-t-2 border-dashed border-slate-300 text-sm font-black text-indigo-700">
+                                <span>TỔNG CỘNG:</span>
+                                <span class="text-base">${total.toLocaleString()}đ</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button onclick="downloadTenantReceipt('${bill.roomNumber}', '${bill.month}')" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-1.5 shadow-md">
+                        <i class="fa-solid fa-download"></i> Tải ảnh Phiếu thu về máy
+                    </button>
+                    <button onclick="document.getElementById('tenantModal').classList.add('hidden')" class="w-full py-2 bg-slate-100 text-slate-500 rounded-xl font-bold text-xs uppercase">
+                        Đóng
+                    </button>
+                </div>
+            `;
+        };
+
+        window.downloadTenantReceipt = async (roomNum, month) => {
+            const el = document.getElementById('tenantReceiptCard');
+            if (!el || typeof htmlToImage === 'undefined') return alert("Không thể xuất ảnh lúc này!");
+            try {
+                const dataUrl = await htmlToImage.toPng(el, { pixelRatio: 3, backgroundColor: '#ffffff' });
+                const link = document.createElement('a');
+                link.download = `PhieuThu_P${roomNum.replace(/\s+/g, '')}_T${month}.png`;
+                link.href = dataUrl;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            } catch (err) {
+                alert("Lỗi tải ảnh: " + err.message);
+            }
+        };
+
+        // --- XỬ LÝ ẢNH & BẢO TRÌ / SỬA CHỮA ---
+        window.handleMaintenancePhoto = (input, hiddenId, previewId) => {
+            const file = input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = (e) => {
+                const img = new Image();
+                img.src = e.target.result;
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    const maxW = 800;
+                    let w = img.width, h = img.height;
+                    if (w > maxW) { h = Math.round((h * maxW) / w); w = maxW; }
+                    canvas.width = w; canvas.height = h;
+                    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                    const compressed = canvas.toDataURL('image/jpeg', 0.7);
+                    const hiddenEl = document.getElementById(hiddenId);
+                    const prev = document.getElementById(previewId);
+                    if (hiddenEl) hiddenEl.value = compressed;
+                    if (prev) {
+                        prev.src = compressed;
+                        prev.classList.remove('hidden');
+                    }
+                };
+            };
+        };
+
+        window.viewMaintFullImage = (src) => {
+            const modal = document.getElementById('tenantModal');
+            const content = document.getElementById('tenantModalContent');
+            modal.classList.remove('hidden');
+            content.innerHTML = `
+                <div class="space-y-3">
+                    <div class="flex justify-between items-center pb-2 border-b">
+                        <h4 class="text-xs font-bold uppercase text-slate-700">Ảnh hiện trạng sự cố</h4>
+                        <button onclick="document.getElementById('tenantModal').classList.add('hidden')" class="w-7 h-7 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
+                            <i class="fa-solid fa-times text-xs"></i>
+                        </button>
+                    </div>
+                    <div class="max-h-[70vh] overflow-auto flex justify-center bg-slate-900 rounded-2xl p-2">
+                        <img src="${src}" class="max-w-full h-auto object-contain rounded-xl">
+                    </div>
+                    <button onclick="document.getElementById('tenantModal').classList.add('hidden')" class="w-full py-2.5 bg-slate-100 text-slate-600 rounded-xl font-bold text-xs uppercase">Đóng</button>
+                </div>
+            `;
+        };
+
+        window.submitMaintenanceRequest = async () => {
+            const room = allRooms.find(r => r.id === currentRoomId);
+            if (!room) return;
+
+            const category = document.getElementById('mCategory').value;
+            const priority = document.getElementById('mPriority').value;
+            const description = document.getElementById('mDescription').value.trim();
+            const photo = document.getElementById('mPhotoBase64').value;
+
+            if (!description) return alert("Vui lòng mô tả tình trạng sự cố!");
+
+            const btn = document.getElementById('btnSubmitMaint');
+            btn.disabled = true;
+            btn.innerText = "Đang gửi yêu cầu...";
+
+            const reqData = {
+                roomId: room.id,
+                roomNumber: room.roomNumber,
+                tenantName: room.tenantName || 'Khách thuê',
+                tenantPhone: room.tenantPhone || '',
+                category,
+                priority,
+                description,
+                photo,
+                status: 'pending',
+                timestamp: Date.now()
+            };
+
+            try {
+                await push(ref(db, 'maintenance_requests'), reqData);
+
+                if (teleConfig.botToken && teleConfig.chatId) {
+                    const msg = `🛠️ YÊU CẦU SỬA CHỮA MỚI!\n• Phòng: P.${room.roomNumber} (${room.tenantName || 'Khách'})\n• Hạng mục: ${category}\n• Mức độ: ${priority}\n• Nội dung: ${description}`;
+                    fetch(`https://api.telegram.org/bot${teleConfig.botToken}/sendMessage`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ chat_id: teleConfig.chatId, text: msg })
+                    }).catch(() => {});
+                }
+
+                document.getElementById('mDescription').value = '';
+                document.getElementById('mPhotoBase64').value = '';
+                document.getElementById('mPhotoPreview').classList.add('hidden');
+                alert("✅ Đã gửi yêu cầu sửa chữa thành công! Quản lý sẽ tiếp nhận và xử lý sớm nhất.");
+            } catch (e) {
+                alert("Lỗi khi gửi yêu cầu: " + e.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `<i class="fa-solid fa-paper-plane mr-1.5"></i> Gửi yêu cầu sửa chữa`;
+            }
+        };
+
+        window.openEditMaintenanceModal = (reqId) => {
+            const item = roomMaintenances.find(m => m.id === reqId);
+            if (!item) return;
+
+            const modal = document.getElementById('tenantModal');
+            const content = document.getElementById('tenantModalContent');
+            modal.classList.remove('hidden');
+
+            const categories = [
+                "Điện / Bóng đèn / Ổ cắm",
+                "Nước / Vòi sen / Bồn cầu",
+                "Máy lạnh / Máy giặt / Nóng lạnh",
+                "Khóa cửa / Cửa sổ",
+                "Mạng WiFi / Internet",
+                "Khác"
+            ];
+
+            content.innerHTML = `
+                <div class="space-y-4">
+                    <div class="flex justify-between items-center pb-2 border-b border-slate-100">
+                        <div>
+                            <h3 class="text-base font-black uppercase text-indigo-600">Sửa Yêu Cầu Bảo Trì</h3>
+                            <p class="text-[10px] font-bold text-slate-400">Cập nhật lại thông tin sự cố của phòng</p>
+                        </div>
+                        <button onclick="document.getElementById('tenantModal').classList.add('hidden')" class="w-7 h-7 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
+                            <i class="fa-solid fa-times text-xs"></i>
+                        </button>
+                    </div>
+
+                    <form onsubmit="event.preventDefault(); saveEditedMaintenance('${reqId}');" class="space-y-3">
+                        <div class="grid grid-cols-2 gap-2">
+                            <div class="space-y-1">
+                                <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Hạng mục sự cố</label>
+                                <select id="edit-mCategory" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none">
+                                    ${categories.map(c => `<option value="${c}" ${item.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+                                </select>
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Mức độ ưu tiên</label>
+                                <select id="edit-mPriority" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none">
+                                    <option value="Bình thường" ${item.priority === 'Bình thường' ? 'selected' : ''}>Bình thường</option>
+                                    <option value="Gấp (Cần xử lý sớm)" ${item.priority === 'Gấp (Cần xử lý sớm)' ? 'selected' : ''}>Gấp (Cần xử lý sớm)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1">
+                            <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Mô tả chi tiết tình trạng (*)</label>
+                            <textarea id="edit-mDescription" rows="3" required class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none focus:border-indigo-500">${item.description || ''}</textarea>
+                        </div>
+
+                        <div class="space-y-1">
+                            <label class="text-[9px] font-bold text-slate-400 uppercase ml-1">Ảnh chụp hiện trạng</label>
+                            <div class="bg-slate-50 p-3 rounded-xl border border-dashed border-slate-300 text-center space-y-2">
+                                <input type="file" accept="image/*" id="edit-mPhotoInput" class="hidden" onchange="handleMaintenancePhoto(this, 'edit-mPhotoBase64', 'edit-mPhotoPreview')">
+                                <input type="hidden" id="edit-mPhotoBase64" value="${item.photo || ''}">
+                                <label for="edit-mPhotoInput" class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600">
+                                    <i class="fa-solid fa-camera"></i> Đổi ảnh khác
+                                </label>
+                                <img id="edit-mPhotoPreview" src="${item.photo || ''}" class="${item.photo ? '' : 'hidden'} max-h-32 mx-auto rounded-xl border border-slate-200 object-cover">
+                                ${item.photo ? `
+                                    <button type="button" onclick="document.getElementById('edit-mPhotoBase64').value=''; document.getElementById('edit-mPhotoPreview').classList.add('hidden');" class="text-[10px] font-bold text-rose-500 hover:underline block mx-auto">
+                                        Xóa ảnh đính kèm
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2 pt-2">
+                            <button type="button" onclick="document.getElementById('tenantModal').classList.add('hidden')" class="py-3 bg-slate-100 text-slate-600 rounded-xl font-bold text-xs uppercase">Hủy</button>
+                            <button type="submit" class="py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs uppercase shadow-md">Lưu thay đổi</button>
+                        </div>
+                    </form>
+                </div>
+            `;
+        };
+
+        window.saveEditedMaintenance = async (reqId) => {
+            const category = document.getElementById('edit-mCategory').value;
+            const priority = document.getElementById('edit-mPriority').value;
+            const description = document.getElementById('edit-mDescription').value.trim();
+            const photo = document.getElementById('edit-mPhotoBase64').value;
+
+            if (!description) return alert("Vui lòng nhập mô tả sự cố!");
+
+            try {
+                await update(ref(db, `maintenance_requests/${reqId}`), {
+                    category,
+                    priority,
+                    description,
+                    photo,
+                    updatedAt: Date.now()
+                });
+                alert("✅ Đã cập nhật yêu cầu sửa chữa!");
+                document.getElementById('tenantModal').classList.add('hidden');
+            } catch (e) {
+                alert("Lỗi khi cập nhật: " + e.message);
+            }
+        };
+
+        window.deleteMaintenanceRequest = async (reqId) => {
+            if (!confirm("Bạn có chắc chắn muốn xóa yêu cầu sửa chữa này không?")) return;
+            try {
+                await remove(ref(db, `maintenance_requests/${reqId}`));
+                alert("Đã xóa yêu cầu sửa chữa!");
+            } catch (e) {
+                alert("Lỗi khi xóa: " + e.message);
+            }
+        };
+
+        function renderMaintenanceHistory() {
+            const list = document.getElementById('maintenanceHistoryList');
+            if (!list) return;
+
+            if (roomMaintenances.length === 0) {
+                list.innerHTML = `<p class="text-[11px] text-slate-400 text-center py-4 bg-white rounded-2xl border border-slate-200/80">Chưa có yêu cầu sửa chữa nào được gửi</p>`;
+                return;
+            }
+
+            list.innerHTML = roomMaintenances.map(m => {
+                let badge = `<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md text-[9px] font-black uppercase">Chờ tiếp nhận</span>`;
+                if (m.status === 'processing') badge = `<span class="bg-blue-100 text-blue-700 px-2 py-0.5 rounded-md text-[9px] font-black uppercase">Đang sửa chữa</span>`;
+                if (m.status === 'done') badge = `<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-md text-[9px] font-black uppercase">Đã hoàn thành</span>`;
+
+                const canEditOrDelete = !m.status || m.status === 'pending';
+
+                return `
+                    <div class="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-sm space-y-2 text-xs">
+                        <div class="flex justify-between items-start gap-2">
+                            <div>
+                                <h4 class="font-extrabold text-slate-800">[P.${m.roomNumber}] ${m.category}</h4>
+                                <p class="text-[10px] text-slate-400">${new Date(m.timestamp).toLocaleString('vi-VN')}</p>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                ${badge}
+                                ${canEditOrDelete ? `
+                                    <button onclick="openEditMaintenanceModal('${m.id}')" title="Sửa yêu cầu" class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100 flex items-center justify-center transition-all">
+                                        <i class="fa-solid fa-pen text-[10px]"></i>
+                                    </button>
+                                    <button onclick="deleteMaintenanceRequest('${m.id}')" title="Xóa yêu cầu" class="w-7 h-7 rounded-lg bg-rose-50 text-rose-500 hover:bg-rose-100 flex items-center justify-center transition-all">
+                                        <i class="fa-solid fa-trash text-[10px]"></i>
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </div>
+                        <p class="text-slate-600 text-[11px] bg-slate-50 p-2.5 rounded-xl">${m.description}</p>
+                        ${m.photo ? `
+                            <img src="${m.photo}" onclick="viewMaintFullImage('${m.photo}')" class="max-h-28 rounded-xl border border-slate-200 object-cover cursor-pointer hover:opacity-90">
+                        ` : ''}
+                        ${m.adminNote ? `
+                            <p class="text-[10px] text-indigo-600 font-semibold bg-indigo-50/70 px-2.5 py-1.5 rounded-xl">
+                                <i class="fa-solid fa-reply mr-1"></i>Phản hồi từ Quản lý: ${m.adminNote}
+                            </p>
+                        ` : ''}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        window.switchTenantTab = (tab) => {
+            ['home', 'bills', 'maintenance'].forEach(t => {
+                document.getElementById(`tview-${t}`).classList.toggle('hidden', t !== tab);
+                const btn = document.getElementById(`tnav-${t}`);
+                if (t === tab) {
+                    btn.classList.remove('text-slate-400');
+                    btn.classList.add('text-indigo-600');
+                } else {
+                    btn.classList.remove('text-indigo-600');
+                    btn.classList.add('text-slate-400');
+                }
+            });
+        };
+    </script>
+</body>
+</html>
