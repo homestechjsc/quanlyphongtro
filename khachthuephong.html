@@ -72,20 +72,14 @@
                 </p>
             </div>
 
-            <!-- BẢN QUYỀN & QUẢNG CÁO HOMESTECH JSC (MÀN HÌNH ĐĂNG NHẬP) -->
-            <footer class="pt-4 mt-4 border-t border-slate-200/80 text-center space-y-2">
-                <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-100">
-                    <i class="fa-solid fa-shield-halved text-indigo-600 text-xs"></i>
-                    <span class="text-[11px] font-black text-indigo-700 tracking-tight">Bản quyền: HOMESTECH JSC</span>
-                </div>
-                <p class="text-[11px] font-medium text-slate-500 leading-relaxed px-2">
-                    Chuyên giải pháp <strong class="text-slate-700">CNTT • Camera • Access Control • Network • Smarthome</strong>
-                </p>
-                <div>
-                    <a href="tel:0906255788" class="inline-flex items-center gap-1.5 bg-white border border-slate-200 px-3.5 py-1.5 rounded-xl text-xs font-extrabold text-indigo-600 shadow-2xs active:scale-95 transition-all">
-                        <i class="fa-solid fa-phone-volume text-emerald-500"></i> 0906.255.788 (Mr. Bảo)
-                    </a>
-                </div>
+            <!-- CHỮ KÝ BẢN QUYỀN TỐI GIẢN (MÀN HÌNH ĐĂNG NHẬP) -->
+            <footer class="pt-3 text-center">
+                <button onclick="openAboutHomestechModal()" class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-400 hover:text-indigo-600 transition-colors">
+                    <span>© <strong class="font-extrabold text-slate-600">HOMESTECH JSC</strong></span>
+                    <span>•</span>
+                    <span>0906.255.788</span>
+                    <i class="fa-solid fa-circle-info text-[10px] text-indigo-400"></i>
+                </button>
             </footer>
         </div>
 
@@ -110,7 +104,7 @@
             </header>
 
             <!-- NỘI DUNG TABS -->
-            <main class="flex-1 p-4 pb-32 space-y-4">
+            <main class="flex-1 p-4 pb-28 space-y-4">
 
                 <!-- TAB 1: TỔNG QUAN PHÒNG & CẢNH BÁO -->
                 <div id="tview-home" class="space-y-4">
@@ -225,46 +219,14 @@
                     </div>
                 </div>
 
-                <!-- KHỐI BẢN QUYỀN & QUẢNG CÁO HOMESTECH JSC (TỐI ƯU 2 CỘT GỌN ĐẸP) -->
-                <footer class="mt-6 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 text-white p-4 rounded-3xl border border-slate-800 shadow-lg space-y-3">
-                    <div class="flex items-center justify-between gap-2">
-                        <div class="flex items-center gap-2.5">
-                            <div class="w-10 h-10 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 shrink-0">
-                                <i class="fa-solid fa-shield-halved text-lg"></i>
-                            </div>
-                            <div>
-                                <span class="text-[9px] font-bold uppercase tracking-wider text-indigo-300 block">Bản quyền thuộc sở hữu của</span>
-                                <h4 class="text-sm font-black tracking-tight text-white">HOMESTECH JSC</h4>
-                            </div>
-                        </div>
-                        <a href="tel:0906255788" class="bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white px-3.5 py-2 rounded-xl text-[11px] font-black flex items-center gap-1.5 shadow-md shadow-emerald-950/50 transition-all shrink-0">
-                            <i class="fa-solid fa-phone-volume"></i> Liên hệ
-                        </a>
-                    </div>
-
-                    <div class="grid grid-cols-2 gap-1.5 text-[10px] font-semibold text-slate-200">
-                        <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1.5 rounded-xl border border-white/5">
-                            <i class="fa-solid fa-video text-sky-400 text-[10px]"></i>
-                            <span>Camera quan sát</span>
-                        </div>
-                        <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1.5 rounded-xl border border-white/5">
-                            <i class="fa-solid fa-fingerprint text-emerald-400 text-[10px]"></i>
-                            <span>Access Control</span>
-                        </div>
-                        <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1.5 rounded-xl border border-white/5">
-                            <i class="fa-solid fa-network-wired text-indigo-400 text-[10px]"></i>
-                            <span>Hệ thống Network</span>
-                        </div>
-                        <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1.5 rounded-xl border border-white/5">
-                            <i class="fa-solid fa-house-signal text-amber-400 text-[10px]"></i>
-                            <span>Smarthome & CNTT</span>
-                        </div>
-                    </div>
-
-                    <a href="tel:0906255788" class="pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] group">
-                        <span class="text-slate-400">Tư vấn & Lắp đặt: <strong class="text-white">Mr. Bảo</strong></span>
-                        <span class="font-black text-amber-300 group-hover:underline tracking-wide">0906.255.788</span>
-                    </a>
+                <!-- CHỮ KÝ BẢN QUYỀN TỐI GIẢN (BẤM VÀO ĐỂ XEM CHI TIẾT DỊCH VỤ) -->
+                <footer class="pt-3 text-center">
+                    <button onclick="openAboutHomestechModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200/80 text-[11px] font-semibold text-slate-500 hover:border-indigo-300 hover:text-indigo-600 shadow-2xs transition-all">
+                        <span>Powered by <strong class="font-black text-slate-700">HOMESTECH JSC</strong></span>
+                        <span class="text-slate-300">|</span>
+                        <span class="font-bold text-indigo-600">0906.255.788</span>
+                        <i class="fa-solid fa-chevron-right text-[9px] text-slate-400"></i>
+                    </button>
                 </footer>
 
             </main>
@@ -331,6 +293,65 @@
         let roomMaintenances = [];
         let teleConfig = { botToken: "", chatId: "" };
         let currentRoomId = localStorage.getItem('nexa_tenant_room_id') || null;
+
+        // MODAL GIỚI THIỆU HOMESTECH JSC KHI KHÁCH BẤM VÀO BẢN QUYỀN
+        window.openAboutHomestechModal = () => {
+            const modal = document.getElementById('tenantModal');
+            const content = document.getElementById('tenantModalContent');
+            modal.classList.remove('hidden');
+
+            content.innerHTML = `
+                <div class="space-y-4">
+                    <div class="flex justify-between items-start">
+                        <div class="flex items-center gap-3">
+                            <div class="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center text-lg shadow-md shadow-indigo-100">
+                                <i class="fa-solid fa-shield-halved"></i>
+                            </div>
+                            <div>
+                                <span class="text-[9px] font-bold uppercase tracking-wider text-indigo-600 block">Đơn vị phát triển & Bản quyền</span>
+                                <h3 class="text-base font-black text-slate-800">HOMESTECH JSC</h3>
+                            </div>
+                        </div>
+                        <button onclick="document.getElementById('tenantModal').classList.add('hidden')" class="w-8 h-8 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
+                            <i class="fa-solid fa-times text-xs"></i>
+                        </button>
+                    </div>
+
+                    <p class="text-xs text-slate-600 leading-relaxed">
+                        Chuyên tư vấn, thiết kế và thi công trọn gói các giải pháp công nghệ cho nhà ở, tòa nhà cho thuê và doanh nghiệp:
+                    </p>
+
+                    <div class="grid grid-cols-2 gap-2 text-xs font-semibold text-slate-700">
+                        <div class="flex items-center gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                            <i class="fa-solid fa-video text-sky-500"></i>
+                            <span>Camera quan sát</span>
+                        </div>
+                        <div class="flex items-center gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                            <i class="fa-solid fa-fingerprint text-emerald-500"></i>
+                            <span>Access Control</span>
+                        </div>
+                        <div class="flex items-center gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                            <i class="fa-solid fa-network-wired text-indigo-500"></i>
+                            <span>Hệ thống Network</span>
+                        </div>
+                        <div class="flex items-center gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                            <i class="fa-solid fa-house-signal text-amber-500"></i>
+                            <span>Smarthome & CNTT</span>
+                        </div>
+                    </div>
+
+                    <div class="bg-indigo-50/80 border border-indigo-100 p-3.5 rounded-2xl flex items-center justify-between gap-2">
+                        <div>
+                            <span class="text-[10px] font-bold text-slate-500 block">Hotline tư vấn trực tiếp</span>
+                            <span class="text-sm font-black text-indigo-700">0906.255.788 (Mr. Bảo)</span>
+                        </div>
+                        <a href="tel:0906255788" class="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition-all">
+                            <i class="fa-solid fa-phone"></i> Gọi ngay
+                        </a>
+                    </div>
+                </div>
+            `;
+        };
 
         function roundThousand(amount) {
             return Math.max(0, Math.round((Number(amount) || 0) / 1000) * 1000);
@@ -792,7 +813,7 @@
                         </div>
 
                         <div class="pt-2 border-t border-slate-100 text-center">
-                            <p class="text-[9px] font-bold text-slate-400">Bản quyền phần mềm: <span class="text-indigo-600 font-black">HOMESTECH JSC</span> • Hotline: 0906.255.788 (Mr. Bảo)</p>
+                            <p class="text-[9px] font-semibold text-slate-400">© HOMESTECH JSC</p>
                         </div>
                     </div>
 
