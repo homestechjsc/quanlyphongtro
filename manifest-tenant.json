@@ -1,0 +1,19 @@
+{
+  "name": "NEXA HOUSE - Cổng Khách Thuê",
+  "short_name": "NEXA Cư Dân",
+  "description": "Cổng thông tin tra cứu phòng trọ, hóa đơn và báo sửa chữa",
+  "start_url": "./khachthuephong.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "./logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
