@@ -28,7 +28,7 @@
     
     <style>
         body { font-family: 'Inter', sans-serif; -webkit-tap-highlight-color: transparent; }
-        .safe-area-bottom { padding-bottom: calc(env(safe-area-inset-bottom) + 0.75rem); }
+        .safe-area-bottom { padding-bottom: calc(env(safe-area-inset-bottom) + 0.85rem); }
         ::-webkit-scrollbar { width: 4px; height: 4px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
@@ -80,7 +80,7 @@
         </header>
 
         <!-- NỘI DUNG CHÍNH (MAIN TABS) -->
-        <main class="flex-1 p-4 pb-28">
+        <main class="flex-1 p-4 pb-32">
 
             <!-- TAB 1: DASHBOARD (TỔNG QUAN) -->
             <div id="view-dashboard" class="space-y-4">
@@ -365,28 +365,28 @@
 
         </main>
 
-        <!-- THANH ĐIỀU HƯỚNG DƯỚI (BOTTOM NAVIGATION) -->
-        <nav class="fixed bottom-0 max-w-lg w-full bg-white/95 backdrop-blur-lg border-t border-slate-200/80 px-2 py-2 safe-area-bottom z-40 flex justify-around items-center shadow-lg">
-            <button onclick="navigateTab('dashboard')" id="nav-dashboard" class="nav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-indigo-600 transition-all">
-                <i class="fa-solid fa-chart-pie text-base"></i>
-                <span class="text-[9px] font-bold">Tổng quan</span>
+        <!-- THANH ĐIỀU HƯỚNG DƯỚI (BOTTOM NAVIGATION - ĐÃ PHÓNG TO DỄ BẤM) -->
+        <nav class="fixed bottom-0 max-w-lg w-full bg-white/95 backdrop-blur-lg border-t border-slate-200/80 px-1.5 py-2.5 safe-area-bottom z-40 flex justify-around items-center shadow-lg">
+            <button onclick="navigateTab('dashboard')" id="nav-dashboard" class="nav-btn flex-1 flex flex-col items-center justify-center py-1.5 gap-1 text-indigo-600 active:scale-95 transition-all">
+                <i class="fa-solid fa-chart-pie text-xl"></i>
+                <span class="text-[11px] font-extrabold tracking-tight">Tổng quan</span>
             </button>
-            <button onclick="navigateTab('rooms')" id="nav-rooms" class="nav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-slate-400 hover:text-slate-600 transition-all">
-                <i class="fa-solid fa-border-all text-base"></i>
-                <span class="text-[9px] font-bold">Sơ đồ</span>
+            <button onclick="navigateTab('rooms')" id="nav-rooms" class="nav-btn flex-1 flex flex-col items-center justify-center py-1.5 gap-1 text-slate-400 hover:text-slate-600 active:scale-95 transition-all">
+                <i class="fa-solid fa-border-all text-xl"></i>
+                <span class="text-[11px] font-extrabold tracking-tight">Sơ đồ</span>
             </button>
-            <button onclick="navigateTab('finance')" id="nav-finance" class="nav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-slate-400 hover:text-slate-600 transition-all">
-                <i class="fa-solid fa-calculator text-base"></i>
-                <span class="text-[9px] font-bold">Chốt sổ</span>
+            <button onclick="navigateTab('finance')" id="nav-finance" class="nav-btn flex-1 flex flex-col items-center justify-center py-1.5 gap-1 text-slate-400 hover:text-slate-600 active:scale-95 transition-all">
+                <i class="fa-solid fa-calculator text-xl"></i>
+                <span class="text-[11px] font-extrabold tracking-tight">Chốt sổ</span>
             </button>
-            <button onclick="navigateTab('tenants')" id="nav-tenants" class="nav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-slate-400 hover:text-slate-600 transition-all">
-                <i class="fa-solid fa-receipt text-base"></i>
-                <span class="text-[9px] font-bold">Hóa đơn</span>
+            <button onclick="navigateTab('tenants')" id="nav-tenants" class="nav-btn flex-1 flex flex-col items-center justify-center py-1.5 gap-1 text-slate-400 hover:text-slate-600 active:scale-95 transition-all">
+                <i class="fa-solid fa-receipt text-xl"></i>
+                <span class="text-[11px] font-extrabold tracking-tight">Hóa đơn</span>
             </button>
-            <button onclick="navigateTab('settings')" id="nav-settings" class="nav-btn flex-1 flex flex-col items-center py-1 gap-0.5 text-slate-400 hover:text-slate-600 transition-all relative">
-                <i class="fa-solid fa-sliders text-base"></i>
-                <span class="text-[9px] font-bold">Quản trị</span>
-                <span id="nav-maint-dot" class="hidden absolute top-1 right-5 w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+            <button onclick="navigateTab('settings')" id="nav-settings" class="nav-btn flex-1 flex flex-col items-center justify-center py-1.5 gap-1 text-slate-400 hover:text-slate-600 active:scale-95 transition-all relative">
+                <i class="fa-solid fa-sliders text-xl"></i>
+                <span class="text-[11px] font-extrabold tracking-tight">Quản trị</span>
+                <span id="nav-maint-dot" class="hidden absolute top-1.5 right-4 w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
             </button>
         </nav>
 
