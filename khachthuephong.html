@@ -150,6 +150,40 @@
                         </h3>
                         <div id="roomMembersList" class="space-y-2"></div>
                     </div>
+
+                    <!-- MỤC CÀI ĐẶT THÔNG BÁO QUA TELEGRAM (@NexaHouse_Bot) -->
+                    <div class="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-extrabold uppercase text-slate-700 flex items-center gap-1.5">
+                                <i class="fa-brands fa-telegram text-sky-500 text-base"></i> Nhận thông báo qua Telegram
+                            </h3>
+                            <span id="teleStatusBadge" class="text-[9px] font-extrabold px-2 py-0.5 rounded-md bg-slate-100 text-slate-500">
+                                Chưa liên kết
+                            </span>
+                        </div>
+
+                        <p class="text-[11px] text-slate-500 leading-relaxed">
+                            Mở bot <a href="https://t.me/NexaHouse_Bot" target="_blank" rel="noopener" class="font-black text-sky-600 hover:underline">@NexaHouse_Bot</a> bấm <strong>Start</strong>, sau đó nhập <strong>Chat ID</strong> của bạn vào dưới đây để nhận hóa đơn tự động khi chốt sổ:
+                        </p>
+
+                        <div class="flex gap-2">
+                            <input type="text" id="tenantTeleChatIdInput" placeholder="Nhập Chat ID (VD: 123456789)"
+                                class="flex-1 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-sky-500">
+                            <button onclick="saveTenantTelegramId()" id="btnSaveTeleId"
+                                class="px-4 py-2.5 bg-sky-600 hover:bg-sky-700 active:scale-95 text-white rounded-xl font-black text-[11px] uppercase shadow-xs transition-all shrink-0">
+                                Lưu ID
+                            </button>
+                        </div>
+
+                        <div class="flex items-center justify-between pt-1">
+                            <button onclick="openTelegramGuideModal()" type="button" class="text-[11px] font-bold text-indigo-600 hover:underline flex items-center gap-1">
+                                <i class="fa-solid fa-circle-question"></i> Cách lấy Chat ID?
+                            </button>
+                            <button onclick="testTenantTelegram()" id="btnTestTele" type="button" class="text-[11px] font-bold text-emerald-600 hover:text-emerald-700 flex items-center gap-1">
+                                <i class="fa-solid fa-paper-plane"></i> Gửi tin nhắn test
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- TAB 2: HÓA ĐƠN TIỀN PHÒNG -->
@@ -293,6 +327,109 @@
         let roomMaintenances = [];
         let teleConfig = { botToken: "", chatId: "" };
         let currentRoomId = localStorage.getItem('nexa_tenant_room_id') || null;
+
+        // --- CÀI ĐẶT TELEGRAM CHO KHÁCH THUÊ ---
+        window.saveTenantTelegramId = async () => {
+            if (!currentRoomId) return;
+            const room = allRooms.find(r => r.id === currentRoomId);
+            if (!room) return;
+
+            const cluster = getClusterForRoom(room);
+            const mainRoom = cluster[0];
+            const chatId = document.getElementById('tenantTeleChatIdInput').value.trim();
+
+            if (chatId && !/^-?\d+$/.test(chatId)) {
+                return alert("Telegram Chat ID chỉ bao gồm các chữ số (ví dụ: 123456789)!");
+            }
+
+            const btn = document.getElementById('btnSaveTeleId');
+            btn.disabled = true;
+            btn.innerText = "Đang lưu...";
+
+            try {
+                await update(ref(db, `rooms/${mainRoom.id}`), {
+                    tenantTeleChatId: chatId
+                });
+                alert(chatId
+                    ? "✅ Đã lưu Telegram Chat ID! Bạn sẽ nhận được thông báo tự động từ @NexaHouse_Bot khi chốt sổ cuối tháng."
+                    : "Đã xóa liên kết thông báo Telegram.");
+            } catch (e) {
+                alert("Lỗi khi lưu Chat ID: " + e.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "Lưu ID";
+            }
+        };
+
+        window.testTenantTelegram = async () => {
+            const chatId = document.getElementById('tenantTeleChatIdInput').value.trim();
+            if (!chatId) return alert("Vui lòng nhập Telegram Chat ID trước khi gửi thử!");
+            if (!teleConfig || !teleConfig.botToken) {
+                return alert("Hệ thống chưa cấu hình Bot Token cho @NexaHouse_Bot. Vui lòng liên hệ Quản lý tòa nhà!");
+            }
+
+            const room = allRooms.find(r => r.id === currentRoomId);
+            const btn = document.getElementById('btnTestTele');
+            btn.disabled = true;
+            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Đang gửi...`;
+
+            const text = `🔔 KẾT NỐI THÀNH CÔNG - NEXA HOUSE!\n• Phòng: P.${room?.roomNumber || '--'}\n• Khách thuê: ${room?.tenantName || 'Cư dân'}\nBot @NexaHouse_Bot sẽ tự động gửi thông báo hóa đơn chốt sổ cuối tháng về tài khoản Telegram này.`;
+
+            try {
+                const res = await fetch(`https://api.telegram.org/bot${teleConfig.botToken}/sendMessage`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ chat_id: chatId, text })
+                });
+                const data = await res.json();
+                if (data.ok) {
+                    alert("✅ Đã gửi tin nhắn test thành công! Vui lòng kiểm tra Telegram từ @NexaHouse_Bot.");
+                } else {
+                    alert("❌ Không gửi được tin nhắn (" + (data.description || "Chat ID chưa đúng hoặc bạn chưa bấm Start với @NexaHouse_Bot") + ").");
+                }
+            } catch (err) {
+                alert("Lỗi kết nối Telegram: " + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Gửi tin nhắn test`;
+            }
+        };
+
+        window.openTelegramGuideModal = () => {
+            const modal = document.getElementById('tenantModal');
+            const content = document.getElementById('tenantModalContent');
+            modal.classList.remove('hidden');
+
+            content.innerHTML = `
+                <div class="space-y-4">
+                    <div class="flex justify-between items-center pb-2 border-b border-slate-100">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-brands fa-telegram text-sky-500 text-xl"></i>
+                            <h3 class="text-sm font-black uppercase text-slate-800">Hướng dẫn nhận tin từ @NexaHouse_Bot</h3>
+                        </div>
+                        <button onclick="document.getElementById('tenantModal').classList.add('hidden')" class="w-7 h-7 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
+                            <i class="fa-solid fa-times text-xs"></i>
+                        </button>
+                    </div>
+
+                    <ol class="space-y-2.5 text-xs text-slate-600 list-decimal pl-4 leading-relaxed">
+                        <li>Mở ứng dụng <strong>Telegram</strong>, tìm kiếm từ khóa <strong class="text-sky-600">@userinfobot</strong> (hoặc <strong>@getmyid_bot</strong>) và bấm nút <strong>Start</strong>.</li>
+                        <li>Bot sẽ trả về một dãy số ở mục <strong>Id</strong> (ví dụ: <code class="bg-slate-100 px-1.5 py-0.5 rounded font-bold text-slate-800">123456789</code>). Copy dãy số này.</li>
+                        <li>Mở bot thông báo nhà trọ <a href="https://t.me/NexaHouse_Bot" target="_blank" rel="noopener" class="font-black text-sky-600 underline">@NexaHouse_Bot</a> và bấm <strong>Start</strong> (để cho phép bot gửi tin nhắn cho bạn).</li>
+                        <li>Dán dãy số Chat ID vào ô nhập, bấm <strong>Lưu ID</strong> và bấm <strong>Gửi tin nhắn test</strong> để kiểm tra.</li>
+                    </ol>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <a href="https://t.me/NexaHouse_Bot" target="_blank" rel="noopener" class="py-2.5 bg-sky-600 text-white rounded-xl font-bold text-xs uppercase text-center flex items-center justify-center gap-1.5">
+                            <i class="fa-brands fa-telegram"></i> Mở @NexaHouse_Bot
+                        </a>
+                        <button onclick="document.getElementById('tenantModal').classList.add('hidden')" class="py-2.5 bg-slate-100 text-slate-600 rounded-xl font-bold text-xs uppercase">
+                            Đã hiểu
+                        </button>
+                    </div>
+                </div>
+            `;
+        };
 
         window.openAboutHomestechModal = () => {
             const modal = document.getElementById('tenantModal');
@@ -513,6 +650,22 @@
             document.getElementById('cardDeposit').innerText = `${totalDeposit.toLocaleString()}đ`;
             document.getElementById('cardCheckIn').innerText = mainRoom.checkInDate || '--/--/----';
             document.getElementById('cardNextPay').innerText = cycleInfo.payWindowLabel;
+
+            const savedTeleId = mainRoom.tenantTeleChatId || '';
+            const teleInput = document.getElementById('tenantTeleChatIdInput');
+            const teleBadge = document.getElementById('teleStatusBadge');
+            if (teleInput && document.activeElement !== teleInput) {
+                teleInput.value = savedTeleId;
+            }
+            if (teleBadge) {
+                if (savedTeleId) {
+                    teleBadge.className = "text-[9px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700";
+                    teleBadge.innerText = "Đã liên kết";
+                } else {
+                    teleBadge.className = "text-[9px] font-extrabold px-2 py-0.5 rounded-md bg-slate-100 text-slate-500";
+                    teleBadge.innerText = "Chưa liên kết";
+                }
+            }
 
             const waterRate = Number(mainRoom.waterRate || 15000);
             const wType = mainRoom.waterCalcType || 'm3';
